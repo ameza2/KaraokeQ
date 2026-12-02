@@ -57,6 +57,9 @@ export class Room {
   static readonly MAX_SINGERS = 100;
   /** How long the host must be fully disconnected before anyone may claim host. */
   static readonly HOST_AWAY_MS = config.hostAwayMs;
+  /** How long a room may be without a screen before its song is shown as paused (a reload is not a stop). */
+  screenGraceMs = config.screenGraceMs;
+  private screenGraceTimer: NodeJS.Timeout | null = null;
   private hostAwaySince: number | null = null;
   private hostAwayTimer: NodeJS.Timeout | null = null;
 
@@ -371,6 +374,7 @@ export class Room {
     if (this.screens.delete(socketId) && this.screens.size === 0) {
       if (this.mode === "screen") this.freezeProgress();
       this.screenSinger = null;
+      this.holdIfScreenStaysAway();
     }
     for (const s of this.singers.values()) s.sockets.delete(socketId);
     this.watchHost();
@@ -596,6 +600,22 @@ export class Room {
     this.progressAt = null;
   }
 
+  /**
+   * The last screen went away without being stopped (closed tab, lost wifi, reload). The clock is frozen at once;
+   * if no screen is back after the grace period, the song is shown as paused and held for the next one.
+   */
+  private holdIfScreenStaysAway() {
+    if (this.screenGraceTimer) clearTimeout(this.screenGraceTimer);
+    this.screenGraceTimer = setTimeout(() => {
+      this.screenGraceTimer = null;
+      if (this.mode !== "screen" || this.screens.size > 0 || !this.nowPlaying || this.paused) return;
+      this.holdForOutput();
+      this.say("no screen for a while: song paused until one joins");
+      this.broadcast();
+    }, this.screenGraceMs);
+    this.screenGraceTimer.unref();
+  }
+
   /** An output was stopped on purpose: show the song on stage as paused, and let the next output start it. */
   holdForOutput() {
     if (!this.nowPlaying) return;
@@ -606,6 +626,8 @@ export class Room {
 
   /** A screen joined or a cast was paired: start a song that was held for it (nothing to do otherwise). */
   resumeIfHeld() {
+    if (this.screenGraceTimer) clearTimeout(this.screenGraceTimer); // an output is back in time
+    this.screenGraceTimer = null;
     if (!this.heldForOutput) return;
     this.heldForOutput = false;
     if (!this.nowPlaying || !this.paused) return;
@@ -687,6 +709,7 @@ export class Room {
 
   async dispose() {
     if (this.hostAwayTimer) clearTimeout(this.hostAwayTimer);
+    if (this.screenGraceTimer) clearTimeout(this.screenGraceTimer);
     if (this.broadcastGate) clearTimeout(this.broadcastGate);
     this.broadcastGate = null;
     this.log.closeRoom(this.id);
