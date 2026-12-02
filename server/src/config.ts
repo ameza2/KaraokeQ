@@ -43,7 +43,7 @@ export const readConfig = (env: Env = process.env) => ({
 
   // search
   ytBudgetPerMin: positive(env, "KARAOKE_YT_BUDGET_PER_MIN", 80),
-  oembedConcurrency: positive(env, "KARAOKE_OEMBED_CONCURRENCY", 8),
+  oembedConcurrency: positive(env, "KARAOKE_OEMBED_CONCURRENCY", 24),
 
   // operations
   metricsIntervalMs: positive(env, "KARAOKE_METRICS_INTERVAL_MS", 0) || undefined,

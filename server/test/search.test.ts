@@ -341,8 +341,8 @@ describe("embed checks", () => {
         return real.checkEmbeddable(id);
       },
     }, () => now);
-    await Promise.all(Array.from({ length: 40 }, (_, i) => isEmbeddable(`gate~${i}`)));
-    assert.ok(peak > 1 && peak <= 8, `peak ${peak}`);
+    await Promise.all(Array.from({ length: 80 }, (_, i) => isEmbeddable(`gate~${i}`)));
+    assert.ok(peak > 1 && peak <= 24, `peak ${peak}`);
   });
 
   it("forgets a verdict, and a screen's mark, after a day", async () => {
