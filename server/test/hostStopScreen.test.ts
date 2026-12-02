@@ -43,3 +43,27 @@ describe("screen:stop", () => {
     for (const c of [host, tv, guest]) c.close();
   });
 });
+
+describe("a song held after the screen is stopped", () => {
+  it("shows as paused, then plays by itself when a screen joins", async () => {
+    const { code, hostToken } = await createRoom(server.url);
+    const host = new Client(server.url, "host-3");
+    await host.join(code, hostToken);
+    await host.add({ videoId: "abcdefghijk", title: "Held song", channel: "c", duration: "3:00" });
+    const tv = new Client(server.url, "tv-3");
+    await tv.joinScreen(code);
+    await host.waitState((s) => s.screens === 1);
+
+    host.emit("screen:stop");
+    await host.waitState((s) => s.screens === 0 && s.paused);
+    assert.equal(host.state?.nowPlaying?.title, "Held song");
+
+    const next = new Client(server.url, "tv-4");
+    await next.joinScreen(code);
+    await host.waitState((s) => s.screens === 1 && !s.paused);
+    const cmd = next.commands.at(-1) as { action: string; paused: boolean };
+    assert.equal(cmd.action, "play");
+    assert.equal(cmd.paused, false, "the new screen is told to play, not to cue it paused");
+    for (const c of [host, tv, next]) c.close();
+  });
+});

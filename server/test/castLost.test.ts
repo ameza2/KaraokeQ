@@ -72,3 +72,36 @@ describe("stopping a YouTube cast", () => {
     await room.dispose();
   });
 });
+
+describe("a song held when the output is stopped", () => {
+  it("shows as paused, and starts by itself when a cast is paired again", async () => {
+    const { room } = castingRoom();
+    await room.stopCast();
+    assert.equal(room.paused, true, "nothing is playing, so the controls say paused");
+    const again = new FakeTv(`tv-${Math.random()}`);
+    room["cast"]["startCast"](again);
+    assert.equal(room.paused, false, "the new output starts it");
+    assert.ok(again.calls.includes("play"));
+    await room.dispose();
+  });
+
+  it("stays paused when someone resumes it by hand before an output arrives, and a later output does not change that", async () => {
+    const { room } = castingRoom();
+    await room.stopCast();
+    room.resume();
+    assert.equal(room.paused, false);
+    room.pause();
+    const again = new FakeTv(`tv-${Math.random()}`);
+    room["cast"]["startCast"](again);
+    assert.equal(room.paused, true, "a deliberate pause is not undone by a new cast");
+    await room.dispose();
+  });
+
+  it("is held when the cast is lost too", async () => {
+    const { room, tv } = castingRoom();
+    tv.emit("lost");
+    await new Promise((r) => setImmediate(r));
+    assert.equal(room.paused, true);
+    await room.dispose();
+  });
+});

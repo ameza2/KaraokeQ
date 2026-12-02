@@ -154,6 +154,11 @@ export class Room {
   queue: QueueItem[] = [];
   nowPlaying: QueueItem | null = null;
   paused = false;
+  /**
+   * The output was stopped on purpose (the cast or the screen), so the song on stage is paused and waits.
+   * It carries on by itself when the next output arrives; a manual resume, or a new song, clears this.
+   */
+  private heldForOutput = false;
   history: QueueItem[] = [];
   /** Bumped whenever `history` changes (see RoomState.historyRev). */
   historyRev = 0;
@@ -355,6 +360,7 @@ export class Room {
     for (const id of ids) this.hangUp(id, (s) => s.emit("room:closed", { message }));
     if (ids.length > 0) {
       this.say(`${ids.length} screen${ids.length === 1 ? "" : "s"} stopped by ${by}`);
+      if (this.mode === "screen") this.holdForOutput();
       this.broadcast();
     }
     return ids.length;
@@ -497,6 +503,7 @@ export class Room {
     this.firstReport = null;
     this.nowPlaying = next;
     this.paused = false;
+    this.heldForOutput = false;
     this.progress = null;
     this.progressAt = null;
     if (next) {
@@ -589,6 +596,23 @@ export class Room {
     this.progressAt = null;
   }
 
+  /** An output was stopped on purpose: show the song on stage as paused, and let the next output start it. */
+  holdForOutput() {
+    if (!this.nowPlaying) return;
+    this.freezeProgress();
+    this.paused = true;
+    this.heldForOutput = true;
+  }
+
+  /** A screen joined or a cast was paired: start a song that was held for it (nothing to do otherwise). */
+  resumeIfHeld() {
+    if (!this.heldForOutput) return;
+    this.heldForOutput = false;
+    if (!this.nowPlaying || !this.paused) return;
+    this.paused = false;
+    if (this.progress && this.playbackLive()) this.progressAt = Date.now();
+  }
+
   /** What a newly joined screen should do to pick up exactly where playback is. */
   resumeCommand(): ScreenCommand {
     if (!this.nowPlaying) return { action: "stop" };
@@ -624,6 +648,7 @@ export class Room {
     // Nothing on stage but songs waiting (the TV went back to its home screen): start the queue.
     if (!this.nowPlaying && this.queue.length) return this.advance();
     if (!this.nowPlaying || !this.paused || this.pausePending) return;
+    this.heldForOutput = false;
     this.paused = false;
     if (this.progress && this.playbackLive()) this.progressAt = Date.now();
     this.castToggle();
@@ -654,6 +679,7 @@ export class Room {
   clearStage() {
     this.nowPlaying = null;
     this.paused = false;
+    this.heldForOutput = false;
     this.progress = null;
     this.progressAt = null;
     this.broadcast();

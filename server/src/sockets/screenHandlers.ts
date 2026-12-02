@@ -40,6 +40,7 @@ export function screenHandlers({ socket, roomForCode, closeOtherRooms, room, lea
     r.say(`screen joined: ${h || "?"} (${browserLabel(String(socket.handshake.headers["user-agent"] ?? ""))})`);
     socket.join([r.channel, `screen:${r.code}`]);
     r.screens.add(socket.id);
+    r.resumeIfHeld(); // a song held for the next screen starts now (before the state below is sent)
     // the device showing this screen gets the host's permissions (until another screen takes over)
     r.screenSinger = deviceId ? String(deviceId).slice(0, LIMITS.singerId) : null;
     r.everHadScreen = true;

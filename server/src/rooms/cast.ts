@@ -87,6 +87,7 @@ export class RoomCast {
     this.room.lounge = lounge;
     this.wireLounge(lounge);
     this.room.mode = "lounge";
+    this.room.resumeIfHeld(); // a song held when the last output stopped starts on the TV
     if (this.room.nowPlaying) void lounge.play(this.room.nowPlaying, { startAt, paused: this.room.paused });
     void lounge.syncNow(); // picks up a video the TV was already playing
     this.room.say(`YouTube cast paired: "${lounge.name}"`);
@@ -253,6 +254,7 @@ export class RoomCast {
    */
   async stopCast(message?: string, opts: { leaveTv?: boolean } = {}) {
     if ((await this.endCast(message, opts)) === null) return;
+    this.room.holdForOutput(); // nothing is playing now: show it paused, and start it when an output arrives
     if (message && this.room.hostId) this.room.notify(this.room.hostId, { level: "info", message });
     this.room.broadcast();
   }
