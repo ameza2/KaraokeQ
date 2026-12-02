@@ -1,6 +1,5 @@
-import { randomBytes } from "node:crypto";
 import os from "node:os";
-import { Router, type NextFunction, type Request, type Response } from "express";
+import { Router, type NextFunction, type Request, type RequestHandler, type Response } from "express";
 import type { Server } from "socket.io";
 import type { AdminRoomReport, BlocklistReport, DevicesReport, AdminSession, AdminStats, MetricHistory } from "@karaoke/shared";
 import type { Logger } from "../logger.ts";
@@ -9,6 +8,7 @@ import type { Room, RoomRegistry } from "../rooms/index.ts";
 import { isTheme, type SiteSettings } from "../siteSettings.ts";
 import { castLog } from "../playback/lounge.ts";
 import { AdminAuth } from "./credentials.ts";
+import { SESSION_MS, SessionStore, type Session } from "./sessions.ts";
 import type { Metrics } from "../metrics.ts";
 import { blockMessage, deviceKey, type Blocklist } from "../blocklist.ts";
 
@@ -22,14 +22,6 @@ import { blockMessage, deviceKey, type Blocklist } from "../blocklist.ts";
  * can't use it.
  */
 const COOKIE = "karaoke_admin";
-const SESSION_MS = 12 * 3600e3;
-
-interface Session {
-  username: string;
-  mustChangePassword: boolean;
-  expires: number;
-}
-
 export interface AdminDeps {
   io: Server;
   rooms: RoomRegistry;
@@ -44,13 +36,8 @@ export interface AdminDeps {
 
 export function adminRouter({ io, rooms, playLog, auth, settings, logger, metrics, blocklist, dataDir }: AdminDeps): Router {
   const router = Router();
-  const sessions = new Map<string, Session>();
+  const sessions = new SessionStore();
   const startedAt = Date.now();
-
-  setInterval(() => {
-    const now = Date.now();
-    for (const [token, s] of sessions) if (s.expires < now) sessions.delete(token);
-  }, 10 * 60e3).unref();
 
   const tokenOf = (req: Request) => {
     const header = req.headers.cookie ?? "";
@@ -60,12 +47,7 @@ export function adminRouter({ io, rooms, playLog, auth, settings, logger, metric
     }
     return undefined;
   };
-  const sessionOf = (req: Request) => {
-    const token = tokenOf(req);
-    const s = token ? sessions.get(token) : undefined;
-    if (!s || s.expires < Date.now()) return undefined;
-    return s;
-  };
+  const sessionOf = (req: Request) => sessions.get(tokenOf(req));
   // Secure when the request came in over HTTPS (req.secure follows X-Forwarded-Proto once KARAOKE_TRUST_PROXY is set), so the cookie never travels over plain HTTP.
   const setCookie = (req: Request, res: Response, token: string, maxAgeSec: number) =>
     res.setHeader("Set-Cookie", `${COOKIE}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAgeSec}${req.secure ? "; Secure" : ""}`);
@@ -74,29 +56,41 @@ export function adminRouter({ io, rooms, playLog, auth, settings, logger, metric
 
   // ----- sign-in -----
 
-  // Wrong passwords are counted by the blocklist: 5 in a row ban the device for 5 minutes, 10 for good.
-  router.post("/login", async (req, res) => {
-    // A device that keeps guessing is locked out before any password work is done.
+  /**
+   * One password attempt, counted by the blocklist: 5 wrong in a row ban the device for 5 minutes,
+   * 10 for good. A device that keeps guessing is refused before any password work is done. When the
+   * attempt fails this has already answered; the caller only carries on when `ok` is true.
+   */
+  const attempt = async (req: Request, res: Response, username: string, password: string, wrong: { status: 400 | 401; error: string; log?: string }) => {
     const locked = blocklist.status("login", req.ip);
-    if (locked.blocked) return void res.status(429).json({ error: blockMessage(locked) });
+    if (locked.blocked) {
+      res.status(429).json({ error: blockMessage(locked) });
+      return { ok: false as const };
+    }
+    const result = await auth.verify(username, password);
+    if (!result) {
+      if (wrong.log) console.warn(wrong.log);
+      const after = blocklist.fail("login", req.ip);
+      res.status(after.blocked ? 429 : wrong.status).json({ error: after.blocked ? blockMessage(after) : wrong.error });
+      return { ok: false as const };
+    }
+    blocklist.succeed("login", req.ip);
+    return { ok: true as const, result };
+  };
+
+  router.post("/login", async (req, res) => {
     const username = String(req.body?.username ?? "").slice(0, 100);
     const password = String(req.body?.password ?? "").slice(0, 200);
-    let result: Awaited<ReturnType<AdminAuth["verify"]>>;
+    let tried: Awaited<ReturnType<typeof attempt>>;
     try {
-      result = await auth.verify(username, password);
+      tried = await attempt(req, res, username, password, { status: 401, error: "Wrong username or password.", log: `admin: failed sign-in from ${who(req)}` });
     } catch (e) {
       console.error("admin: login unavailable:", (e as Error).message);
       return void res.status(500).json({ error: (e as Error).message });
     }
-    if (!result) {
-      console.warn(`admin: failed sign-in from ${who(req)}`);
-      const after = blocklist.fail("login", req.ip);
-      return void res.status(after.blocked ? 429 : 401).json({ error: after.blocked ? blockMessage(after) : "Wrong username or password." });
-    }
-    blocklist.succeed("login", req.ip);
-    const token = randomBytes(32).toString("hex");
-    sessions.set(token, { ...result, expires: Date.now() + SESSION_MS });
-    setCookie(req, res, token, SESSION_MS / 1000);
+    if (!tried.ok) return;
+    const { result } = tried;
+    setCookie(req, res, sessions.issue(result), SESSION_MS / 1000);
     console.log(`admin: ${result.username} signed in from ${who(req)}${result.mustChangePassword ? " (default password: change required)" : ""}`);
     res.json({ authenticated: true, ...result, adminTheme: settings.adminTheme } satisfies AdminSession);
   });
@@ -109,7 +103,7 @@ export function adminRouter({ io, rooms, playLog, auth, settings, logger, metric
 
   router.post("/logout", (req, res) => {
     const token = tokenOf(req);
-    if (token) sessions.delete(token);
+    if (token) sessions.revoke(token);
     setCookie(req, res, "", 0);
     res.json({ ok: true });
   });
@@ -129,23 +123,15 @@ export function adminRouter({ io, rooms, playLog, auth, settings, logger, metric
     const current = String(req.body?.current ?? "");
     const next = String(req.body?.next ?? "");
     // Guessing the current password from a stolen session counts like a wrong sign-in.
-    const locked = blocklist.status("login", req.ip);
-    if (locked.blocked) return void res.status(429).json({ error: blockMessage(locked) });
-    if (!(await auth.verify(s.username, current))) {
-      const after = blocklist.fail("login", req.ip);
-      return void res.status(after.blocked ? 429 : 400).json({ error: after.blocked ? blockMessage(after) : "The current password is wrong." });
-    }
-    blocklist.succeed("login", req.ip);
+    const tried = await attempt(req, res, s.username, current, { status: 400, error: "The current password is wrong." });
+    if (!tried.ok) return;
     const problem = AdminAuth.passwordProblem(next);
     if (problem) return void res.status(400).json({ error: problem });
     if (next === current) return void res.status(400).json({ error: "The new password must be different." });
     await auth.setPassword(s.username, next);
     // Every session is signed out, and this one carries on under a new token, so a token that leaked earlier is dead.
-    sessions.clear();
-    const fresh = randomBytes(32).toString("hex");
-    s.mustChangePassword = false;
-    sessions.set(fresh, { ...s, expires: Date.now() + SESSION_MS });
-    setCookie(req, res, fresh, SESSION_MS / 1000);
+    sessions.revokeAll();
+    setCookie(req, res, sessions.issue({ username: s.username, mustChangePassword: false }), SESSION_MS / 1000);
     console.log(`admin: password changed by ${s.username}`);
     res.json({ ok: true });
   });
@@ -182,6 +168,17 @@ export function adminRouter({ io, rooms, playLog, auth, settings, logger, metric
     };
   };
 
+  /** A route for one live room: answers 404 itself when the code is not one. (Not router.param: /logs/:code must work for closed rooms.) */
+  const withRoom = (handler: (room: Room, req: Request, res: Response) => unknown): RequestHandler => async (req, res, next) => {
+    const room = rooms.get(String(req.params.code));
+    if (!room) return void res.status(404).json({ error: "No such room." });
+    try {
+      await handler(room, req, res);
+    } catch (e) {
+      next(e);
+    }
+  };
+
   router.get("/rooms", (_req, res) => {
     res.json({ now: Date.now(), rooms: rooms.list().map(report) });
   });
@@ -199,72 +196,59 @@ export function adminRouter({ io, rooms, playLog, auth, settings, logger, metric
     res.json({ ok: true });
   });
 
-  router.post("/rooms/:code/host", (req, res) => {
-    const room = rooms.get(req.params.code);
-    if (!room) return void res.status(404).json({ error: "No such room." });
+  router.post("/rooms/:code/host", withRoom((room, req, res) => {
     const target = room.singers.get(String(req.body?.singerId ?? ""));
     if (!target || target.screen) return void res.status(400).json({ error: "Pick a singer in this room." });
     if (target.id === room.hostId) return void res.status(400).json({ error: `${target.name} is already the host.` });
     if (!room.assignHost(target.id)) return void res.status(400).json({ error: "Couldn't assign host." });
     res.json({ room: report(room) });
-  });
+  }));
 
   // Pair a room with a YouTube link code, or stop casting (the same paths as the host's menu).
-  router.post("/rooms/:code/cast", async (req, res) => {
-    const room = rooms.get(req.params.code);
-    if (!room) return void res.status(404).json({ error: "No such room." });
+  router.post("/rooms/:code/cast", withRoom(async (room, req, res) => {
     const result = await room.pairCast(String(req.body?.code ?? ""));
     if ("error" in result) return void res.status(400).json({ error: result.error });
     res.json({ room: report(room) });
-  });
+  }));
 
-  router.delete("/rooms/:code/cast", async (req, res) => {
-    const room = rooms.get(req.params.code);
-    if (!room) return void res.status(404).json({ error: "No such room." });
+  router.delete("/rooms/:code/cast", withRoom(async (room, _req, res) => {
     if (!room.lounge) return void res.status(400).json({ error: "No YouTube cast is paired." });
     await room.useScreen("The admin stopped the YouTube cast.");
     res.json({ room: report(room) });
-  });
+  }));
 
   // Screen: a new code for screens that join later, or hang up the screen that is playing now.
-  router.post("/rooms/:code/screen-code", (req, res) => {
-    const room = rooms.get(req.params.code);
-    if (!room) return void res.status(404).json({ error: "No such room." });
+  router.post("/rooms/:code/screen-code", withRoom((room, _req, res) => {
     room.resetScreenCode();
     res.json({ room: report(room) });
-  });
+  }));
 
-  router.delete("/rooms/:code/screen", (req, res) => {
-    const room = rooms.get(req.params.code);
-    if (!room) return void res.status(404).json({ error: "No such room." });
+  router.delete("/rooms/:code/screen", withRoom((room, _req, res) => {
     if (room.stopScreens("The admin stopped this screen.") === 0) return void res.status(400).json({ error: "No screen is connected." });
     res.json({ room: report(room) });
-  });
+  }));
 
   // The same settings the room's host has: everyone-can-control, fair queue, colour preset.
-  router.put("/rooms/:code/settings", (req, res) => {
-    const room = rooms.get(req.params.code);
-    if (!room) return void res.status(404).json({ error: "No such room." });
+  router.put("/rooms/:code/settings", withRoom((room, req, res) => {
     const { openControls, fairQueue, theme } = req.body ?? {};
     if (theme !== undefined && !isTheme(theme)) return void res.status(400).json({ error: "Unknown colour preset." });
     if ([openControls, fairQueue].some((v) => v !== undefined && typeof v !== "boolean")) return void res.status(400).json({ error: "Settings are on or off." });
     room.updateSettings({ openControls, fairQueue, theme });
     res.json({ room: report(room) });
-  });
+  }));
 
   // Every song played in the room (the report's `history` is only the last 30).
-  router.get("/rooms/:code/plays", async (req, res) => {
-    const room = rooms.get(req.params.code);
-    if (!room) return void res.status(404).json({ error: "No such room." });
+  router.get("/rooms/:code/plays", withRoom(async (room, _req, res) => {
     res.json({ plays: await playLog.plays(room.id) });
-  });
+  }));
 
   // ----- blocked devices -----
 
+  const temporaryReport = () => blocklist.temporary().map((t) => ({ address: t.key, scope: t.scope, fails: t.fails, retryAfterMs: t.retryAfterMs }));
   const blocklistReport = (req: Request): BlocklistReport => ({
     yourAddress: deviceKey(req.ip),
     permanent: blocklist.list().map((e) => ({ address: e.key, since: e.since, scope: e.scope })),
-    temporary: blocklist.temporary().map((t) => ({ address: t.key, scope: t.scope, fails: t.fails, retryAfterMs: t.retryAfterMs })),
+    temporary: temporaryReport(),
   });
   const ADDRESS = /^[0-9a-f:.]{2,45}$/i;
 
@@ -277,7 +261,7 @@ export function adminRouter({ io, rooms, playLog, auth, settings, logger, metric
       yourAddress: deviceKey(req.ip),
       total: blocklist.devices.size,
       blocked: blocklist.devices.blocked(),
-      temporary: blocklist.temporary().map((t) => ({ address: t.key, scope: t.scope, fails: t.fails, retryAfterMs: t.retryAfterMs })),
+      temporary: temporaryReport(),
       active: blocklist.devices.active(),
       recent: blocklist.devices.recent(50, q),
     } satisfies DevicesReport);
