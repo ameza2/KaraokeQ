@@ -6,7 +6,7 @@ import Search from "../search/Search.tsx";
 import type { PlayerHandle } from "../screen/ScreenPlayer.tsx";
 import { takenOverText } from "../screen/takeover.ts";
 import { useLanHost } from "../../lib/joinUrl.ts";
-import { isPlayerDevice, setPlayerDevice } from "../../lib/storage.ts";
+import { getHostToken, getScreenCode, isPlayerDevice, setPlayerDevice } from "../../lib/storage.ts";
 import { useRoom } from "../../lib/useRoom.ts";
 import { PlaybackPanel } from "./NowPlaying.tsx";
 import { useHistory } from "./useHistory.ts";
@@ -55,6 +55,16 @@ export function RoomView({ code, name, onRename, screenMode = false }: { code: s
   const historyItems = useHistory(socket, sheet === "history", state?.historyRev);
   const removeSong = useCallback((itemId: string) => socket.current!.emit("queue:remove", { itemId }), [socket]);
   const moveSong = useCallback((itemId: string, toIndex: number) => socket.current!.emit("queue:move", { itemId, toIndex }), [socket]);
+  // The host or the active screen stops the cast directly. A screen the cast replaced has no host powers
+  // any more, so it proves itself with its screen code (or the host token) instead.
+  const stopCast = useCallback(() => {
+    const done = (ok: boolean, error?: string) => toast(ok ? { level: "info", message: "Cast stopped. The queue is on hold until a screen or a new cast takes over." } : { level: "error", message: error ?? "Couldn't stop the cast." });
+    if (hostPowers) {
+      socket.current!.emit("cast:unpair");
+      return done(true);
+    }
+    socket.current!.emit("cast:stop", { screenCode: getScreenCode(code), hostToken: getHostToken(code) }, (r) => done(r.ok, r.ok ? undefined : r.error));
+  }, [socket, toast, hostPowers, code]);
   const loadScreenCode = useCallback(
     () => new Promise<string | null>((resolve) => socket.current!.emit("screen:code", (r) => resolve(r.ok ? r.screenCode : null))),
     [socket],
@@ -211,6 +221,15 @@ export function RoomView({ code, name, onRename, screenMode = false }: { code: s
           <button className="link inline" onClick={() => (screenReplaced ? playerHandle.current?.takeBack() : togglePlayHere(true))}>
             {screenReplaced ? "play here instead" : "play on this device"}
           </button>
+          {screenReplacedBy === "cast" && (
+            <>
+              {" "}
+              or{" "}
+              <button className="link inline" onClick={stopCast}>
+                stop the cast
+              </button>
+            </>
+          )}
           .
         </div>
       )}
@@ -323,8 +342,7 @@ export function RoomView({ code, name, onRename, screenMode = false }: { code: s
             )
           }
           onUnpair={() => {
-            s.emit("cast:unpair");
-            toast({ level: "info", message: "Back on the screen" });
+            stopCast();
             setSheet(null);
           }}
           onClose={() => setSheet(null)}

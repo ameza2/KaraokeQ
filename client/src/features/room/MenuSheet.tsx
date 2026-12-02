@@ -146,15 +146,13 @@ export function MenuSheet({
             </span>
           </button>
           <ScreenCodeRow load={loadScreenCode} />
-          {!screenMode && (
-            <button className="menu-item" role="menuitem" onClick={onTogglePlayHere}>
-              <span className="menu-icon">{playHere ? "■" : "▶"}</span>
-              <span className="menu-text">
-                {playHere ? "Stop playing on this device" : "Play on this device"}
-                <span className="muted small">{playHere ? "Use another screen instead" : "This phone or laptop becomes the screen"}</span>
-              </span>
-            </button>
-          )}
+          <button className="menu-item" role="menuitem" onClick={onTogglePlayHere}>
+            <span className="menu-icon">{playHere ? "■" : "▶"}</span>
+            <span className="menu-text">
+              {playHere ? (screenMode ? "Stop this screen" : "Stop playing on this device") : "Play on this device"}
+              <span className="muted small">{playHere ? "The queue waits until a screen or a cast takes over" : "This phone or laptop becomes the screen"}</span>
+            </span>
+          </button>
           {!screenMode && (
             <a className="menu-item" role="menuitem" href={screenUrl} target="_blank" rel="noreferrer" onClick={onClose}>
               <span className="menu-icon">📺</span>

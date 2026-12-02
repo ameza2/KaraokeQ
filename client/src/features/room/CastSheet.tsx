@@ -32,7 +32,7 @@ export function CastSheet({
       {cast && casting ? (
         <>
           <p>
-            Playing on <b>{cast.name}</b> ({cast.connected ? "connected" : "reconnecting…"}). Every video works here, and ads follow the account the TV is signed in to.
+            Playing on <b>{cast.name}</b> ({cast.connected ? "connected" : "reconnecting…"}). Every video works here, and ads follow the account the TV is signed in to. Stopping leaves the queue on hold until a screen or a new cast takes over.
           </p>
           <div className="row">
             <button className="btn" onClick={onUnpair}>
