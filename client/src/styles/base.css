@@ -14,7 +14,6 @@
    */
 
   /* base */
-  --bg: #15100d;
   --text: #f4e9dd; /* warm cream */
   --muted: #a8978a;
   --faint: #6e6159;
@@ -37,8 +36,6 @@
   --blur: blur(20px) saturate(1.3);
 
   /* backdrop glows */
-  --glow-1: 196 98 60;
-  --glow-2: 91 58 74;
   --glow-3: 217 148 75;
   --glow-4: 168 85 95;
   --light-rgb: 255 214 170; /* the soft central light */
@@ -50,8 +47,6 @@
   /* accents */
   --accent-rgb: 240 168 104;
   --accent: rgb(var(--accent-rgb)); /* readable on dark */
-  --grad-a: #f2b37a;
-  --grad-b: #e4876b;
   --grad-b-rgb: 228 135 107;
   --accent-grad: linear-gradient(135deg, var(--grad-a) 0%, var(--grad-b) 100%);
   --on-accent: #22160f;
@@ -71,8 +66,60 @@
 }
 
 /* ---------- colour presets (orange is the default above) ---------- */
-:root[data-theme="blue"] {
+/*
+ * The tokens a colour preset's preview needs, written once: the page itself, the admin's theme cards
+ * (backdrop and gradient) and the room menu's swatches (gradient only). Each card and swatch carries its own data-theme.
+ */
+:root,
+.theme-card {
+  --bg: #15100d;
+  --glow-1: 196 98 60;
+  --glow-2: 91 58 74;
+}
+:root,
+.theme-card,
+.swatch {
+  --grad-a: #f2b37a;
+  --grad-b: #e4876b;
+}
+:root[data-theme="blue"],
+.theme-card[data-theme="blue"] {
   --bg: #0c1118;
+  --glow-1: 46 98 190;
+  --glow-2: 58 52 110;
+}
+:root[data-theme="blue"],
+.theme-card[data-theme="blue"],
+.swatch[data-theme="blue"] {
+  --grad-a: #7cc0ff;
+  --grad-b: #5b8def;
+}
+:root[data-theme="green"],
+.theme-card[data-theme="green"] {
+  --bg: #0c130f;
+  --glow-1: 40 140 90;
+  --glow-2: 30 80 90;
+}
+:root[data-theme="green"],
+.theme-card[data-theme="green"],
+.swatch[data-theme="green"] {
+  --grad-a: #86e3a6;
+  --grad-b: #3fb98a;
+}
+:root[data-theme="white"],
+.theme-card[data-theme="white"] {
+  --bg: #111214;
+  --glow-1: 150 155 170;
+  --glow-2: 70 74 90;
+}
+:root[data-theme="white"],
+.theme-card[data-theme="white"],
+.swatch[data-theme="white"] {
+  --grad-a: #ffffff;
+  --grad-b: #c9ced8;
+}
+
+:root[data-theme="blue"] {
   --text: #e6eef8;
   --muted: #8c9bb0;
   --faint: #56637a;
@@ -84,20 +131,15 @@
   --rim-rgb: 190 215 255;
   --glass-strong: rgb(26 33 46 / 0.86);
   --raised: rgb(52 68 94 / 0.7);
-  --glow-1: 46 98 190;
-  --glow-2: 58 52 110;
   --glow-3: 70 150 220;
   --glow-4: 60 110 160;
   --light-rgb: 190 220 255;
   --accent-rgb: 110 176 245;
-  --grad-a: #7cc0ff;
-  --grad-b: #5b8def;
   --grad-b-rgb: 91 141 239;
   --on-accent: #0b1626;
   --warn-bg: rgb(40 70 120 / 0.4);
 }
 :root[data-theme="green"] {
-  --bg: #0c130f;
   --text: #e6f3ea;
   --muted: #8aa595;
   --faint: #557062;
@@ -109,21 +151,16 @@
   --rim-rgb: 195 240 210;
   --glass-strong: rgb(24 37 30 / 0.86);
   --raised: rgb(50 76 62 / 0.7);
-  --glow-1: 40 140 90;
-  --glow-2: 30 80 90;
   --glow-3: 90 180 110;
   --glow-4: 60 130 120;
   --light-rgb: 200 245 215;
   --accent-rgb: 110 214 150;
-  --grad-a: #86e3a6;
-  --grad-b: #3fb98a;
   --grad-b-rgb: 63 185 138;
   --on-accent: #0a2015;
   --warn-bg: rgb(40 100 70 / 0.4);
 }
 /* "White": a neutral monochrome look (still a dark interface) with a white-to-silver gradient. */
 :root[data-theme="white"] {
-  --bg: #111214;
   --text: #f2f3f5;
   --muted: #a0a4ab;
   --faint: #666a72;
@@ -135,14 +172,10 @@
   --rim-rgb: 230 235 245;
   --glass-strong: rgb(34 36 40 / 0.86);
   --raised: rgb(70 73 80 / 0.7);
-  --glow-1: 150 155 170;
-  --glow-2: 70 74 90;
   --glow-3: 200 205 215;
   --glow-4: 110 115 130;
   --light-rgb: 235 240 255;
   --accent-rgb: 236 238 242;
-  --grad-a: #ffffff;
-  --grad-b: #c9ced8;
   --grad-b-rgb: 201 206 216;
   --on-accent: #16181c;
   --warn-bg: rgb(90 94 104 / 0.4);

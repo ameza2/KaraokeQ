@@ -194,11 +194,6 @@
 }
 /* each card carries its own data-theme, so it previews that preset's tokens */
 .theme-card {
-  --bg: #15100d;
-  --grad-a: #f2b37a;
-  --grad-b: #e4876b;
-  --glow-1: 196 98 60;
-  --glow-2: 91 58 74;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -209,27 +204,6 @@
   border-radius: var(--radius);
   color: var(--text);
   text-align: left;
-}
-.theme-card[data-theme="blue"] {
-  --bg: #0c1118;
-  --grad-a: #7cc0ff;
-  --grad-b: #5b8def;
-  --glow-1: 46 98 190;
-  --glow-2: 58 52 110;
-}
-.theme-card[data-theme="green"] {
-  --bg: #0c130f;
-  --grad-a: #86e3a6;
-  --grad-b: #3fb98a;
-  --glow-1: 40 140 90;
-  --glow-2: 30 80 90;
-}
-.theme-card[data-theme="white"] {
-  --bg: #111214;
-  --grad-a: #ffffff;
-  --grad-b: #c9ced8;
-  --glow-1: 150 155 170;
-  --glow-2: 70 74 90;
 }
 .theme-card:hover,
 .theme-card:focus-visible {
