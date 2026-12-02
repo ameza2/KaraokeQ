@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, renameSync, statSync } from "node:fs";
 import path from "node:path";
 import { format } from "node:util";
 import type { LogLine } from "@karaoke/shared";
+import { onSweep } from "./sweeper.ts";
 
 /**
  * Local log files (never a database):
@@ -57,7 +58,7 @@ export class Logger {
     this.adoptLegacyFile();
     void this.pruneSystemLogs();
     // also prune while running, for servers that stay up for weeks
-    setInterval(() => void this.pruneSystemLogs(), DAY_MS).unref();
+    onSweep(() => void this.pruneSystemLogs(), DAY_MS);
   }
 
   /** Before daily files there was a single server.log: file it under its last day. */

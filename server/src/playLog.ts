@@ -2,6 +2,7 @@ import { appendFile, mkdir, readFile, readdir, stat, unlink } from "node:fs/prom
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { QueueItem } from "@karaoke/shared";
+import { onSweep } from "./sweeper.ts";
 
 /**
  * The complete record of every song played in every room. Rooms only keep the
@@ -69,7 +70,7 @@ export class FilePlayLog implements PlayLog {
       (e) => console.error(`[playlog] can't create ${this.dir}:`, e),
     );
     void this.ready.then(() => this.prune());
-    setInterval(() => void this.prune(), 24 * 3600e3).unref();
+    onSweep(() => void this.prune(), 24 * 3600e3);
   }
 
   /** Delete room files with no new line for longer than the retention period. Returns how many went. */

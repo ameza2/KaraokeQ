@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import type { MetricPoint } from "@karaoke/shared";
 import { config } from "./config.ts";
+import { onSweep } from "./sweeper.ts";
 
 /**
  * Server performance over time, for the admin debug page.
@@ -72,7 +73,7 @@ export class Metrics {
   start() {
     setTimeout(() => this.sample(), Math.min(5000, this.intervalMs)).unref(); // an early first point after a restart
     setInterval(() => this.sample(), this.intervalMs).unref();
-    setInterval(() => this.compact(), 24 * 3600e3).unref();
+    onSweep(() => this.compact(), 24 * 3600e3);
   }
 
   private sample() {
