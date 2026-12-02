@@ -81,8 +81,13 @@ async function refreshToken(screenId: string): Promise<string> {
   return t;
 }
 
+const MAX_CHUNK = 1_000_000; // a damaged length header must not make the parser hold the rest of a long stream
+
+/** TV events too frequent or too dull to log, even with verbose cast logging on. */
+const QUIET_TV_EVENTS = new Set(["noop", "c", "S", "onVideoQualityChanged", "onAudioTrackChanged", "onHasPreviousNextChanged", "autoplayUpNext", "onAutoplayModeChanged", "onVolumeChanged", "onSubtitlesTrackChanged"]);
+
 /** Parses the Lounge's chunked responses: `<length>\n<json array>` repeated. */
-class ChunkParser {
+export class ChunkParser {
   private buf = "";
   push(text: string): [number, unknown[]][] {
     this.buf += text;
@@ -92,7 +97,7 @@ class ChunkParser {
       const nl = this.buf.indexOf("\n");
       if (nl < 0) break;
       const n = parseInt(this.buf.slice(0, nl), 10);
-      if (!Number.isFinite(n)) {
+      if (!Number.isFinite(n) || n < 0 || n > MAX_CHUNK) {
         this.buf = "";
         break;
       }
@@ -323,7 +328,7 @@ export class LoungeOutput extends EventEmitter implements PlaybackOutput {
 
   private handleEvent(idx: number, name: string, data: unknown) {
     this.emit("raw", name, data);
-    if (castLog.verbose && !["noop", "c", "S", "onVideoQualityChanged", "onAudioTrackChanged", "onHasPreviousNextChanged", "autoplayUpNext", "onAutoplayModeChanged", "onVolumeChanged", "onSubtitlesTrackChanged"].includes(name)) console.log(`lounge[${this.name}] event #${idx} ${name} ${JSON.stringify(data)?.slice(0, 300)}`);
+    if (castLog.verbose && !QUIET_TV_EVENTS.has(name)) console.log(`lounge[${this.name}] event #${idx} ${name} ${JSON.stringify(data)?.slice(0, 300)}`);
     switch (name) {
       case "c":
         this.sid = String(data);
