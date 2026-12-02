@@ -65,6 +65,7 @@
   --warn-bg: rgb(120 72 30 / 0.4);
   --track: rgb(var(--rim-rgb) / 0.14);
 
+  --warn-text: #f0c36e; /* warning lines in the admin log */
   --radius: 20px;
   --radius-sm: 14px;
 }

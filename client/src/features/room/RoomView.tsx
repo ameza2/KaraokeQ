@@ -169,7 +169,7 @@ export function RoomView({ code, name, onRename, screenMode = false }: { code: s
 
       {state.hostClaimable && !hostPowers && (
         <div className="banner">
-          The host has been away for over 5 minutes, so nobody can change settings or hand the room over.{" "}
+          The host has been away for a while, so nobody can change settings or hand the room over.{" "}
           <button
             className="link inline"
             onClick={() =>

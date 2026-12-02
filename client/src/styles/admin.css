@@ -325,7 +325,7 @@
 }
 .log-line.warn .log-level,
 .log-line.warn .log-msg {
-  color: #f0c36e;
+  color: var(--warn-text);
 }
 .log-line.error .log-level,
 .log-line.error .log-msg {

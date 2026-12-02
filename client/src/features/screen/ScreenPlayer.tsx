@@ -621,8 +621,13 @@ function ScreenSeekBar({ time, duration, paused, onSeek }: { time: number; durat
     return () => clearTimeout(hideTimer.current);
   }, []);
 
+  // the listeners are added once; they read the latest position through a ref, so the 250ms clock
+  // does not re-subscribe them on every render
+  const latest = useRef({ time, duration, onSeek, poke });
+  latest.current = { time, duration, onSeek, poke };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      const { time, duration, onSeek, poke } = latest.current;
       poke();
       if (!duration) return;
       if (e.key === "ArrowRight") onSeek(Math.min(duration - 0.5, time + 10));
@@ -630,13 +635,14 @@ function ScreenSeekBar({ time, duration, paused, onSeek }: { time: number; durat
       else return;
       e.preventDefault();
     };
+    const onMouse = () => latest.current.poke();
     window.addEventListener("keydown", onKey);
-    window.addEventListener("mousemove", poke);
+    window.addEventListener("mousemove", onMouse);
     return () => {
       window.removeEventListener("keydown", onKey);
-      window.removeEventListener("mousemove", poke);
+      window.removeEventListener("mousemove", onMouse);
     };
-  });
+  }, []);
 
   return (
     <Scrubber
