@@ -59,6 +59,9 @@ Then open `http://<shared-name>:3001`. Set `PORT` to use another port.
 | `KARAOKE_DATA_DIR` | `<repo>/data` | Where the play log, log files, performance history, settings and the admin login are kept |
 | `KARAOKE_MAX_ROOMS` | `200` | Rooms the server keeps open at once; creating more answers 503 |
 | `KARAOKE_ROOM_CREATE_PER_MIN` | `20` | Rooms one address may create per minute |
+| `KARAOKE_MAX_ROOMS_PER_ADDRESS` | `10` | Live rooms one device may have created at once; past it, creating another answers 429 until old ones expire |
+| `KARAOKE_MAX_SOCKETS_PER_ADDRESS` | `60` | Open connections one device may hold; more are refused |
+| `KARAOKE_MAX_DEVICES` | `5000` | Device files kept in `data/devices/`; past it the oldest plain ones are deleted (never a blocked device, one with a note, one blocked for good before, or one with a recent timeout) |
 | `KARAOKE_ONE_ROOM_PER_DEVICE` | `1` (on) | A device (network address) is in one room at a time: joining a second room closes the first. `0` turns it off, for example to try two rooms from one computer |
 | `KARAOKE_TRUST_PROXY` | `0` (none) | How many reverse proxies or tunnels sit in front of the server (usually `1`). Needed so each guest keeps their own address for limits and blocks; leave it unset on a home network |
 | `KARAOKE_YT_BUDGET_PER_MIN` | `80` | YouTube result pages the server may fetch per minute, all guests together (one phone may use a quarter of it); past that, new searches answer "busy" while pages already loaded keep working |
@@ -129,7 +132,9 @@ On Windows PowerShell: `$env:PORT = "4000"; npm start`.
 - A device is its **network address** (a MAC address never reaches a server). Wrong guesses of a room code, a screen code or the admin password are counted per device.
 - **5 wrong in a row:** a 5-minute timeout ("Try again in N minutes"). Wrong guesses made during it are ignored.
 - **10 wrong in a row:** the device is blocked until the admin lifts it. It gets a "blocked" answer from every page and its sockets are refused.
-- A run of wrong guesses is forgotten after an hour. The admin manages all of this in the **Devices** tab; everyone behind one network address shares it, so one guesser can block a whole household.
+- **TV codes (Cast to YouTube) only ever get the timeout:** 5 codes in a row that YouTube refuses give a 5-minute timeout for casting, and never a block, because TV codes expire and honest mistakes are common. A code that is not 12 digits is not counted, and a successful pairing clears the count. Pairing is also limited to 6 attempts a minute per device.
+- A run of wrong guesses is forgotten after an hour. The admin manages all of this in the **Devices** tab; everyone behind one network address shares it, so one guesser can block a whole household. An IPv6 address counts as its whole /64 network (one household), so changing the end of the address does not dodge a timeout or a block.
+- **Busy-device limits:** one device may hold 60 connections, keep 10 rooms and send only so many joins, renames, setting changes, skips and the like per minute (more than a normal party needs). Past a limit the server answers "Slow down" and ignores the extra.
 - Sockets from other websites are refused: a browser page may only connect from the address it was served from.
 
 ### Menu (☰)
@@ -196,7 +201,7 @@ Open `http://<shared-name>:5173/admin` (or the **Admin** link at the bottom of t
 - **Screen code:** each room has a code another device must type to become its screen (the first screen of a new room needs none). The row shows it, **Reset code** makes a new one for future screens, and **Stop screen** disconnects the screen that is playing.
 
 **Devices tab**
-- A device is its network address. The server keeps one file per device in `data/devices/` (first and last time seen, connections, names, rooms, browsers, wrong guesses, bans and your note), and never deletes them.
+- A device is its network address. The server keeps one file per device in `data/devices/` (first and last time seen, connections, names, rooms, browsers, wrong guesses, bans and your note). It only deletes the oldest plain ones past `KARAOKE_MAX_DEVICES` (5000): never a blocked device, one with a note, one blocked for good before, one connected now or one in a recent timeout.
 - **Connected now** lists who is online and in which room, each with a **Block** button. **Every device seen** is searchable by address, name, room code or note.
 - **Blocked until you lift it** and **Blocked for a few minutes** show why and since when, with **Unblock** and **End timeout**. After 5 wrong guesses in a row (admin password, room code, screen code) a device is blocked for 5 minutes; after 10 it stays blocked until you unblock it.
 - **Block a device** takes an IP address and an optional note. You can also edit a device's file: set `status` to `"ok"` to unblock a device that is blocked for good, and delete its entry under `lockouts` (or set that entry's `until` to a past time) to end a 5-minute timeout. Timeouts survive a restart.
@@ -257,7 +262,8 @@ server/   Express + Socket.IO
   src/http/               public HTTP API and the built-client fallback
   src/sockets/            socket handlers by area (room, queue, playback, host, screen)
   src/rooms/              Room (queue, fair ordering, permissions, playback clock), registry, YouTube cast, embed-block rules
-  src/search.ts           youtubei.js search + suggestions (no API quota), caching, rate limit
+  src/search.ts           youtubei.js search + suggestions (no API quota), caching
+  src/limits.ts           the per-address rate limiters shared by the HTTP routes and the socket events
   src/net.ts              LAN IP + shareable hostname (nip.io / sslip.io), client address behind a proxy, socket origin check
   src/blocklist.ts        lockout: wrong guesses, timeouts, blocks for good
   src/devices.ts          one JSON file per device (activity, bans, notes), kept in data/devices/
