@@ -72,9 +72,10 @@ export function createContext(io: IO, socket: AppSocket, rooms: RoomRegistry, bl
     address: () => socketAddress(socket),
     closeOtherRooms: (code) => {
       if (!ONE_ROOM_PER_DEVICE) return;
-      const address = socketAddress(socket);
-      for (const other of io.sockets.sockets.values()) {
-        if (other.id === socket.id || !other.data.code || other.data.code === code || socketAddress(other) !== address) continue;
+      // the sockets of this address (see registerSocketHandlers); a copy, since disconnecting edits the set
+      for (const id of [...(io.sockets.adapter.rooms.get(addressChannel(socketAddress(socket))) ?? [])]) {
+        const other = io.sockets.sockets.get(id);
+        if (!other || other.id === socket.id || !other.data.code || other.data.code === code) continue;
         other.emit("room:closed", { message: "You joined another room on this device, so this one was closed." });
         other.disconnect(true);
       }
@@ -101,3 +102,9 @@ export function createContext(io: IO, socket: AppSocket, rooms: RoomRegistry, bl
     },
   };
 }
+
+/**
+ * The Socket.IO room every socket of one network address joins when it connects, so "this
+ * device's other sockets" is a lookup, not a walk over every socket on the server.
+ */
+export const addressChannel = (address: string) => `addr:${address}`;
