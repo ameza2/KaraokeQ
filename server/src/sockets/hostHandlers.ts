@@ -49,6 +49,7 @@ export function hostHandlers({ socket, room, singerId, hostRoom, blocklist, addr
   });
 
   socket.on("cast:unpair", () => void hostRoom()?.stopCast());
+  socket.on("screen:stop", () => void hostRoom()?.stopScreens("The host stopped this screen.", "the host"));
 
   // The screen the cast replaced is no longer the active screen, so it proves itself with the screen
   // code (or host token) the way `screen:join` does; a wrong code counts against the device.

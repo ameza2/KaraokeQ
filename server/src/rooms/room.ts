@@ -349,12 +349,12 @@ export class Room {
     return this.screenCode;
   }
 
-  /** Hang up every browser screen (the admin's stop button). They are told why and don't rejoin on their own. */
-  stopScreens(message: string): number {
+  /** Hang up every browser screen (the admin's or the host's stop button). They are told why and don't rejoin on their own. */
+  stopScreens(message: string, by = "the admin"): number {
     const ids = [...this.screens];
     for (const id of ids) this.hangUp(id, (s) => s.emit("room:closed", { message }));
     if (ids.length > 0) {
-      this.say(`${ids.length} screen${ids.length === 1 ? "" : "s"} stopped by the admin`);
+      this.say(`${ids.length} screen${ids.length === 1 ? "" : "s"} stopped by ${by}`);
       this.broadcast();
     }
     return ids.length;

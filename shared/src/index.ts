@@ -196,6 +196,8 @@ export interface ClientToServer {
   "cast:pair": (p: { code: string }, ack: (r: Ack<{ name: string }>) => void) => void;
   /** Host/screen: stop casting. The queue waits until a screen joins or a new cast is paired. */
   "cast:unpair": () => void;
+  /** Host/screen: hang up the browser screens. The queue waits until a screen joins or a cast is paired. */
+  "screen:stop": () => void;
   /**
    * The screen that the cast replaced has no host powers any more; its screen code (or the host's token)
    * is enough to stop the cast it lost its place to.
