@@ -283,6 +283,12 @@ export function RoomView({ code, name, onRename, screenMode = false }: { code: s
           onTheme={(theme) => s.emit("settings:update", { theme })}
           cast={state.cast}
           loadScreenCode={loadScreenCode}
+          screens={state.screens}
+          onStopScreen={() => {
+            s.emit("screen:stop");
+            toast({ level: "info", message: "Screen stopped. The queue is on hold." });
+            setSheet(null);
+          }}
           playHere={playHere}
           onTogglePlayHere={() => {
             togglePlayHere(!playHere);

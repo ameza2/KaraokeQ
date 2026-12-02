@@ -48,6 +48,8 @@ export function MenuSheet({
   loadScreenCode,
   playHere,
   onTogglePlayHere,
+  screens,
+  onStopScreen,
   onOpen,
   onRename,
   onClose,
@@ -67,6 +69,8 @@ export function MenuSheet({
   loadScreenCode: () => Promise<string | null>;
   playHere: boolean;
   onTogglePlayHere: () => void;
+  screens: number; // screens connected to the room
+  onStopScreen: () => void;
   onOpen: (s: SheetName) => void;
   onRename: () => void;
   onClose: () => void;
@@ -153,6 +157,14 @@ export function MenuSheet({
               <span className="muted small">{playHere ? "The queue waits until a screen or a cast takes over" : "This phone or laptop becomes the screen"}</span>
             </span>
           </button>
+          {!playHere && screens > 0 && (
+            <button className="menu-item" role="menuitem" onClick={onStopScreen}>
+              <span className="menu-icon">⏹</span>
+              <span className="menu-text">
+                Stop the screen<span className="muted small">The queue waits until a screen or a cast takes over</span>
+              </span>
+            </button>
+          )}
           {!screenMode && (
             <a className="menu-item" role="menuitem" href={screenUrl} target="_blank" rel="noreferrer" onClick={onClose}>
               <span className="menu-icon">📺</span>
