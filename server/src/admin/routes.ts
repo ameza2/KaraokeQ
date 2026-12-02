@@ -1,7 +1,7 @@
 import os from "node:os";
 import { Router, type NextFunction, type Request, type RequestHandler, type Response } from "express";
 import type { Server } from "socket.io";
-import type { AdminRoomReport, BlocklistReport, DevicesReport, AdminSession, AdminStats, MetricHistory } from "@karaoke/shared";
+import type { AdminRoomReport, AdminRoomSummary, BlocklistReport, DevicesReport, AdminSession, AdminStats, MetricHistory } from "@karaoke/shared";
 import type { Logger } from "../logger.ts";
 import type { PlayLog } from "../playLog.ts";
 import type { Room, RoomRegistry } from "../rooms/index.ts";
@@ -179,9 +179,38 @@ export function adminRouter({ io, rooms, playLog, auth, settings, logger, metric
     }
   };
 
-  router.get("/rooms", (_req, res) => {
-    res.json({ now: Date.now(), rooms: rooms.list().map(report) });
+  const summary = (r: Room): AdminRoomSummary => {
+    const people = [...r.singers.values()].filter((s) => !s.screen);
+    return {
+      code: r.code,
+      id: r.id,
+      createdAt: r.createdAt,
+      hostName: r.singers.get(r.hostId ?? "")?.name ?? null,
+      singers: people.length,
+      singersOnline: people.filter((s) => s.sockets.size > 0).length,
+      queueLength: r.queue.length,
+      screenConnected: r.screens.size > 0,
+    };
+  };
+
+  /** The search box on the Rooms tab: the room code, anyone in the room, or a song on stage or in the queue. */
+  const roomMatches = (r: Room, q: string) =>
+    r.code.toLowerCase().includes(q) ||
+    [...r.singers.values()].some((s) => s.name.toLowerCase().includes(q)) ||
+    [r.nowPlaying, ...r.queue].some((x) => x?.title.toLowerCase().includes(q));
+
+  // The list is polled every few seconds, so it carries a summary per room, not queues and histories.
+  router.get("/rooms", (req, res) => {
+    const q = typeof req.query.q === "string" ? req.query.q.trim().toLowerCase().slice(0, 60) : "";
+    const all = rooms.list();
+    const online = all.reduce((n, r) => n + [...r.singers.values()].filter((s) => !s.screen && s.sockets.size > 0).length, 0);
+    res.json({ now: Date.now(), total: all.length, online, rooms: all.filter((r) => !q || roomMatches(r, q)).map(summary) });
   });
+
+  // The full report of one room, for the row that is open.
+  router.get("/rooms/:code", withRoom((room, _req, res) => {
+    res.json({ now: Date.now(), room: report(room) });
+  }));
 
   router.post("/rooms", (_req, res) => {
     const room = rooms.create();

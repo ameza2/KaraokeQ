@@ -21,8 +21,8 @@ describe("admin screen controls", () => {
   it("shows the screen code and needs a session", async () => {
     const { code } = await createRoom(server.url);
     assert.equal((await fetch(`${server.url}/api/admin/rooms/${code}/screen-code`, { method: "POST" })).status, 401);
-    const rooms = (await (await call("GET", "/rooms"))!.json()) as { rooms: { code: string; screenCode: string }[] };
-    assert.match(rooms.rooms.find((r) => r.code === code)!.screenCode, /^[A-HJ-NP-Z2-9]{6}$/);
+    const detail = (await (await call("GET", `/rooms/${code}`))!.json()) as Report;
+    assert.match(detail.room.screenCode, /^[A-HJ-NP-Z2-9]{6}$/);
   });
 
   it("resets the code for future screens without touching the screen that is playing", async () => {

@@ -259,6 +259,12 @@ try {
   await sleep(3500);
   const roomRow = await ap.evaluate((c) => document.body.textContent.includes(c), code);
   check("admin Rooms lists the room", roomRow);
+  // opening a row fetches the room in full (the list only carries a summary)
+  await clickText(ap, ".admin-room-head", code);
+  await sleep(1200);
+  const detailText = await ap.evaluate(() => document.querySelector(".admin-room.open")?.textContent ?? "");
+  check("admin Rooms row opens the full room", detailText.includes("Screen code") && detailText.includes("Songs played"));
+  await shot(ap, "10c-admin-room-open");
   // appearance preset change
   await clickText(ap, "[role=tab]", "Appearance");
   await sleep(400);

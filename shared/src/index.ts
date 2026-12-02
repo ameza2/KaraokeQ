@@ -310,6 +310,19 @@ export interface DevicesReport {
   recent: DeviceRecord[];
 }
 
+/** One row of the admin Rooms list: enough to show and sort it. The full `AdminRoomReport` is fetched when a row is opened. */
+export interface AdminRoomSummary {
+  code: string;
+  id: string;
+  createdAt: number;
+  hostName: string | null;
+  /** People in the room (screens not counted), and how many of them are connected. */
+  singers: number;
+  singersOnline: number;
+  queueLength: number;
+  screenConnected: boolean;
+}
+
 export interface AdminRoomReport {
   code: string;
   id: string;
