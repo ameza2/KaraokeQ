@@ -27,8 +27,9 @@ export const readConfig = (env: Env = process.env) => ({
   maxRoomsPerDevice: positive(env, "KARAOKE_MAX_ROOMS_PER_ADDRESS", 10),
   /** How long the host must be fully disconnected before anyone may claim host. */
   hostAwayMs: positive(env, "KARAOKE_HOST_AWAY_MS", 5 * 60_000),
-  /** After a `room:state` goes out, changes within this gap go out as one more (0 = every change at once). */
+  /** How long a room may be without a screen before its song is shown as paused and held. */
   screenGraceMs: positive(env, "KARAOKE_SCREEN_GRACE_MS", 10_000),
+  /** After a `room:state` goes out, changes within this gap go out as one more (0 = every change at once). */
   broadcastGapMs: nonNegative(env, "KARAOKE_BROADCAST_GAP_MS", 100),
   oneRoomPerDevice: env.KARAOKE_ONE_ROOM_PER_DEVICE !== "0",
 

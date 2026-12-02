@@ -55,16 +55,12 @@ export function RoomView({ code, name, onRename, screenMode = false }: { code: s
   const historyItems = useHistory(socket, sheet === "history", state?.historyRev);
   const removeSong = useCallback((itemId: string) => socket.current!.emit("queue:remove", { itemId }), [socket]);
   const moveSong = useCallback((itemId: string, toIndex: number) => socket.current!.emit("queue:move", { itemId, toIndex }), [socket]);
-  // The host or the active screen stops the cast directly. A screen the cast replaced has no host powers
-  // any more, so it proves itself with its screen code (or the host token) instead.
+  // The server lets the host or the active screen stop the cast outright; a screen the cast replaced has no host
+  // powers any more, so it proves itself with its screen code (or the host token). Either way the answer is the ack.
   const stopCast = useCallback(() => {
     const done = (ok: boolean, error?: string) => toast(ok ? { level: "info", message: "Cast stopped. The queue is on hold until a screen or a new cast takes over." } : { level: "error", message: error ?? "Couldn't stop the cast." });
-    if (hostPowers) {
-      socket.current!.emit("cast:unpair");
-      return done(true);
-    }
     socket.current!.emit("cast:stop", { screenCode: getScreenCode(code), hostToken: getHostToken(code) }, (r) => done(r.ok, r.ok ? undefined : r.error));
-  }, [socket, toast, hostPowers, code]);
+  }, [socket, toast, code]);
   const loadScreenCode = useCallback(
     () => new Promise<string | null>((resolve) => socket.current!.emit("screen:code", (r) => resolve(r.ok ? r.screenCode : null))),
     [socket],

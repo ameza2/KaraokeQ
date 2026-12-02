@@ -620,6 +620,7 @@ export class Room {
   holdForOutput() {
     if (!this.nowPlaying) return;
     this.freezeProgress();
+    if (this.paused) return; // already paused on purpose: that pause is the host's, not ours to undo
     this.paused = true;
     this.heldForOutput = true;
   }

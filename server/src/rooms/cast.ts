@@ -149,7 +149,7 @@ export class RoomCast {
     // The TV is left alone (we cannot reach it), and the song stays on stage for whichever output comes next.
     lounge.on("lost", () => {
       if (this.room.lounge !== lounge) return;
-      void this.stopCast("Lost contact with the YouTube cast. Pair it again, or open a screen to keep playing.", { leaveTv: true });
+      this.stopCast("Lost contact with the YouTube cast. Pair it again, or open a screen to keep playing.", { leaveTv: true }).catch((e) => console.warn("ending the lost cast failed:", e));
     });
   }
 

@@ -13,12 +13,14 @@ let dir: string;
 before(() => void (dir = mkdtempSync(path.join(tmpdir(), "karaoke-cast-stop-"))));
 after(() => rmSync(dir, { recursive: true, force: true }));
 
-function setup(opts: { host: boolean; casting?: boolean; inRoom?: boolean }) {
+function setup(opts: { host: boolean; casting?: boolean; inRoom?: boolean; unclaimed?: boolean }) {
   const handlers = new Map<string, (...args: unknown[]) => unknown>();
   let stopped = 0;
   const room = {
     lounge: opts.casting === false ? null : {},
-    screenAllowed: (c: { screenCode?: string }) => c.screenCode === "SCREEN",
+    hostId: opts.unclaimed ? null : "host-id",
+    everHadScreen: !opts.unclaimed,
+    screenAllowed: (c: { screenCode?: string }) => opts.unclaimed === true || c.screenCode === "SCREEN",
     stopCast: async () => void stopped++,
   };
   const blocklist = new Blocklist(path.join(dir, String(Math.random())), { recheckMs: 0 });
@@ -58,5 +60,13 @@ describe("cast:stop", () => {
   it("answers when there is no cast, or the socket is not in a room", async () => {
     assert.match((await setup({ host: true, casting: false }).stop()).error ?? "", /No YouTube cast/);
     assert.match((await setup({ host: true, inRoom: false }).stop()).error ?? "", /Join the room/);
+  });
+});
+
+describe("cast:stop in a room nobody has claimed", () => {
+  it("refuses a guest even though the screen rule would let anyone in", async () => {
+    const t = setup({ host: false, unclaimed: true });
+    assert.match((await t.stop()).error ?? "", /Only the host or the screen/);
+    assert.equal(t.stopped(), 0);
   });
 });

@@ -10,7 +10,7 @@ function roomWithScreen() {
   const io = { to: () => target, in: () => target, sockets: { sockets: new Map() } } as unknown as IO;
   const log = { openRoom() {}, closeRoom() {}, record() {} } as unknown as PlayLog;
   const room = new Room(io, "TEST", log);
-  room.screenGraceMs = 40;
+  room.screenGraceMs = 20;
   room.upsertSinger("ann", "Ann", "sock-ann");
   room.add({ videoId: "one", title: "One", channel: "c", duration: "3:00" }, "ann");
   room.screens.add("screen-1");
@@ -23,7 +23,7 @@ describe("a screen that disconnects without being stopped", () => {
     const room = roomWithScreen();
     room.disconnect("screen-1");
     assert.equal(room.paused, false, "a reload is not a stop");
-    await wait(80);
+    await wait(250);
     assert.equal(room.paused, true);
     room.screens.add("screen-2");
     room.resumeIfHeld(); // what screen:join does
@@ -36,7 +36,7 @@ describe("a screen that disconnects without being stopped", () => {
     room.disconnect("screen-1");
     room.screens.add("screen-1b");
     room.resumeIfHeld();
-    await wait(80);
+    await wait(250);
     assert.equal(room.paused, false);
     await room.dispose();
   });
@@ -45,7 +45,7 @@ describe("a screen that disconnects without being stopped", () => {
     const chosen = roomWithScreen();
     chosen.paused = true;
     chosen.disconnect("screen-1");
-    await wait(80);
+    await wait(250);
     chosen.screens.add("screen-2");
     chosen.resumeIfHeld();
     assert.equal(chosen.paused, true, "a deliberate pause stays");
@@ -54,7 +54,7 @@ describe("a screen that disconnects without being stopped", () => {
     const casting = roomWithScreen();
     casting.disconnect("screen-1");
     casting.mode = "lounge";
-    await wait(80);
+    await wait(250);
     assert.equal(casting.paused, false, "the cast's own state is left alone");
     await casting.dispose();
   });

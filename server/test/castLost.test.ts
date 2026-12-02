@@ -105,3 +105,15 @@ describe("a song held when the output is stopped", () => {
     await room.dispose();
   });
 });
+
+describe("stopping while already paused", () => {
+  it("does not take over a pause the host chose: the next output leaves it paused", async () => {
+    const { room } = castingRoom();
+    room.paused = true; // the host paused before stopping
+    await room.stopCast();
+    const again = new FakeTv(`tv-${Math.random()}`);
+    room["cast"]["startCast"](again);
+    assert.equal(room.paused, true);
+    await room.dispose();
+  });
+});

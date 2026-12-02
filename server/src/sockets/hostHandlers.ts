@@ -58,6 +58,7 @@ export function hostHandlers({ socket, room, singerId, hostRoom, blocklist, addr
     if (!r) return ack({ ok: false, error: "Join the room first." });
     if (!r.lounge) return ack({ ok: false, error: "No YouTube cast is paired." });
     if (!hostRoom()) {
+      if (!r.hostId && !r.everHadScreen) return ack({ ok: false, error: "Only the host or the screen can stop the cast." }); // an unclaimed room has no one to ask
       const locked = blocklist.status("screen", address());
       if (locked.blocked) return ack({ ok: false, error: blockMessage(locked) });
       if (!r.screenAllowed({ screenCode, hostToken })) {
