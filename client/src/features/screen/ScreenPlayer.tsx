@@ -353,13 +353,15 @@ export default function ScreenPlayer({
     return () => clearTimeout(t);
   }, [showIntro, current?.id]);
 
+  const fullTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(fullTimer.current), []);
   const takeBack = () => {
     setReplaced(false);
     setSession((n) => n + 1);
     if (autoFull) {
       // screen mode: back to full screen (still inside the click, so the browser allows it)
       setFull(true);
-      setTimeout(() => void enterNativeFull(), 50);
+      fullTimer.current = setTimeout(() => void enterNativeFull(), 50);
     }
   };
   if (handle) handle.current = { takeBack };
@@ -367,7 +369,7 @@ export default function ScreenPlayer({
     onReplacedChange?.(replaced, replacedBy);
     if (!replaced) return;
     exitFullscreen(); // the player is hidden now, and a fullscreen hidden element would cover the page
-  }, [replaced]);
+  }, [replaced, replacedBy]);
 
   // ----- fullscreen control bar: shows on any input, fades after HIDE_AFTER -----
   const controlsRef = useRef(controls);
