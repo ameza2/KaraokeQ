@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { Innertube, Log, YTNodes } from "youtubei.js";
 import { LIMITS, type SearchPage, type VideoResult } from "@karaoke/shared";
 import { BoundedCache, semaphore } from "./boundedCache.ts";
+import { config } from "./config.ts";
 
 // The parser logs a warning for every node type YouTube has changed ("Type mismatch, got
 // DecoratedAvatarView expected AvatarView", dozens per search). Searching still works, so keep
@@ -114,7 +115,7 @@ const FAILURE_PAUSE = 5000; // after YouTube fails, leave it alone for a moment
 
 /** What protects YouTube (and the home connection) from being asked too much. Tests change these. */
 const defaultLimits = () => ({
-  budgetPerMin: Number(process.env.KARAOKE_YT_BUDGET_PER_MIN) || 80, // YouTube page fetches a minute, all guests together
+  budgetPerMin: config.ytBudgetPerMin, // YouTube page fetches a minute, all guests together
   maxFetchesPerRequest: 8, // one request (a page jump) may fetch at most this many YouTube pages
   embedConcurrency: 5, // oEmbed checks in flight at once
   prefetchBelow: 0.5, // look one page ahead only while less than this share of the budget is used
@@ -347,7 +348,7 @@ export async function suggest(q: string): Promise<string[]> {
 
 const EMBED_TTL = 24 * 3600e3; // a verdict, or a screen's mark, is looked at again after a day
 const MAX_EMBED_VERDICTS = 20_000;
-const OEMBED_AT_ONCE = Number(process.env.KARAOKE_OEMBED_CONCURRENCY) || 8; // oEmbed checks in flight, all searches together
+const OEMBED_AT_ONCE = config.oembedConcurrency; // oEmbed checks in flight, all searches together
 
 const embedCache = new BoundedCache<boolean>(MAX_EMBED_VERDICTS, EMBED_TTL, { now: () => clock() });
 const embedInflight = new Map<string, Promise<boolean>>(); // a video asked about twice at once is checked once

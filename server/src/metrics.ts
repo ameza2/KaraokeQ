@@ -3,6 +3,7 @@ import { appendFile, rename, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { MetricPoint } from "@karaoke/shared";
+import { config } from "./config.ts";
 
 /**
  * Server performance over time, for the admin debug page.
@@ -46,7 +47,7 @@ export class Metrics {
     const dir = path.join(dataDir, "metrics");
     mkdirSync(dir, { recursive: true });
     this.file = path.join(dir, "samples.jsonl");
-    this.intervalMs = Math.max(1000, Number(process.env.KARAOKE_METRICS_INTERVAL_MS) || DEFAULT_INTERVAL_MS);
+    this.intervalMs = Math.max(1000, config.metricsIntervalMs ?? DEFAULT_INTERVAL_MS);
     this.load();
   }
 

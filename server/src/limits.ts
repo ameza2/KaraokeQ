@@ -1,3 +1,4 @@
+import { config } from "./config.ts";
 /**
  * Shared building blocks for per-address limits (HTTP routes, socket events, connections).
  *
@@ -5,8 +6,7 @@
  * test harness raises it so tests that open many sockets and rooms from one address are not
  * throttled, and the limit tests set it back to 1.
  */
-const scale = Number(process.env.KARAOKE_RATE_SCALE);
-export const RATE_SCALE = scale > 0 ? scale : 1;
+export const RATE_SCALE = config.rateScale;
 export const scaled = (n: number) => Math.max(1, Math.round(n * RATE_SCALE));
 
 /** Simple fixed-window rate limiter keyed by address (or any string). Returns false once `limit` is passed in a window. */

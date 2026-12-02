@@ -2,6 +2,7 @@ import { deviceKey } from "../blocklist.ts";
 import { bucketLimiter, rateLimiter, scaled } from "../limits.ts";
 import { socketAddress } from "../net.ts";
 import type { AppSocket, IO } from "./context.ts";
+import { config } from "../config.ts";
 
 const BURST = 60; // events a socket may send at once
 const PER_SECOND = 20; // sustained rate after that
@@ -74,7 +75,7 @@ export function limitSocketEvents(socket: AppSocket) {
  * middleware that can refuse the connection, so a refused handshake is never counted.
  */
 export function limitConnections(io: IO) {
-  const maxOpen = Number(process.env.KARAOKE_MAX_SOCKETS_PER_ADDRESS) || 60;
+  const maxOpen = config.maxSocketsPerAddress;
   const open = new Map<string, number>();
   const opened = rateLimiter(scaled(240), 60e3);
   io.use((socket, next) => {

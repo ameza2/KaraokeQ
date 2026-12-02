@@ -3,6 +3,7 @@ import { readdir, stat } from "node:fs/promises";
 import path from "node:path";
 import type { ActiveDevice, DeviceRecord } from "@karaoke/shared";
 import { writeFileAtomic } from "./atomicWrite.ts";
+import { config } from "./config.ts";
 
 /**
  * What the server remembers about each device, kept for good: one JSON file per device in
@@ -122,7 +123,7 @@ export class DeviceRegistry {
 
   constructor(dataDir: string, opts: DeviceOptions = {}) {
     this.dir = path.join(dataDir, "devices");
-    this.maxDevices = opts.maxDevices ?? (Number(process.env.KARAOKE_MAX_DEVICES) || 5000);
+    this.maxDevices = opts.maxDevices ?? config.maxDevices;
     this.recheckMs = opts.recheckMs ?? 3000;
     this.now = opts.now ?? Date.now;
     this.loadAll();

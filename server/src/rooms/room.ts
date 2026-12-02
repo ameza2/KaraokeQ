@@ -9,6 +9,7 @@ import { toPlayRecord, type PlayLog } from "../playLog.ts";
 import { THEMES } from "@karaoke/shared";
 import { RoomCast } from "./cast.ts";
 import { EmbedBlockPolicy } from "./embedBlocks.ts";
+import { config } from "../config.ts";
 
 type IO = Server<ClientToServer, ServerToClient>;
 
@@ -55,7 +56,7 @@ export class Room {
   /** Most people one room accepts (a person's devices count once). */
   static readonly MAX_SINGERS = 100;
   /** How long the host must be fully disconnected before anyone may claim host. */
-  static readonly HOST_AWAY_MS = Number(process.env.KARAOKE_HOST_AWAY_MS) || 5 * 60_000;
+  static readonly HOST_AWAY_MS = config.hostAwayMs;
   private hostAwaySince: number | null = null;
   private hostAwayTimer: NodeJS.Timeout | null = null;
 
@@ -278,7 +279,7 @@ export class Room {
   }
 
   /** After a send, further changes wait this long and go out as one (a party joining sends one state, not one each). */
-  static readonly BROADCAST_GAP_MS = Number(process.env.KARAOKE_BROADCAST_GAP_MS ?? 100);
+  static readonly BROADCAST_GAP_MS = config.broadcastGapMs;
   private broadcastGate: NodeJS.Timeout | null = null;
   private broadcastPending = false;
 

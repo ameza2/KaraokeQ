@@ -6,6 +6,7 @@ import { RoomRegistry } from "../rooms/index.ts";
 import { rateLimiter, scaled } from "../limits.ts";
 import { getShareHost, lanIps } from "../net.ts";
 import { SearchBusyError, searchVideos, suggest } from "../search.ts";
+import { config } from "../config.ts";
 
 /** The public (no sign-in) HTTP API: rooms, search, QR codes and network info. */
 export function publicRoutes(app: Express, { rooms, blocklist }: { rooms: RoomRegistry; blocklist: Blocklist }) {
@@ -27,7 +28,7 @@ export function publicRoutes(app: Express, { rooms, blocklist }: { rooms: RoomRe
   // by: "client" → the creator gets the host token.
   // by: "screen" → a screen created it; no token. Either way, a room without a host
   // gives host to the first person who joins.
-  const createLimit = rateLimiter(Number(process.env.KARAOKE_ROOM_CREATE_PER_MIN) || 20, 60e3); // rooms per minute per address
+  const createLimit = rateLimiter(config.roomCreatePerMin, 60e3); // rooms per minute per address
   app.post("/api/rooms", (req, res) => {
     const device = deviceKey(req.ip);
     if (!createLimit(device)) return void res.status(429).json({ error: "Too many rooms created, wait a minute." } satisfies ApiError);

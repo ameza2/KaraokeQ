@@ -3,6 +3,7 @@ import type { ClientToServer, ServerToClient } from "@karaoke/shared";
 import { blockMessage, type Blocklist } from "../blocklist.ts";
 import { socketAddress } from "../net.ts";
 import type { Room, RoomRegistry } from "../rooms/index.ts";
+import { config } from "../config.ts";
 
 export interface SocketData {
   code?: string;
@@ -49,7 +50,7 @@ export interface SocketContext {
 }
 
 /** One room per device (network address). KARAOKE_ONE_ROOM_PER_DEVICE=0 turns it off, e.g. to test two rooms on one computer. */
-const ONE_ROOM_PER_DEVICE = process.env.KARAOKE_ONE_ROOM_PER_DEVICE !== "0";
+const ONE_ROOM_PER_DEVICE = config.oneRoomPerDevice;
 
 export function createContext(io: IO, socket: AppSocket, rooms: RoomRegistry, blocklist: Blocklist): SocketContext {
   const room = () => rooms.get(socket.data.code);

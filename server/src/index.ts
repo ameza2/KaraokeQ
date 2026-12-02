@@ -22,12 +22,13 @@ import { cspHeader, cspReportRoute } from "./http/csp.ts";
 import { registerSocketHandlers, type SocketData } from "./sockets/index.ts";
 import { limitConnections } from "./sockets/rateLimit.ts";
 import { rateLimiter, scaled } from "./limits.ts";
+import { config } from "./config.ts";
 
 // Capture console output into the log files before anything else logs.
 const logger = new Logger(dataDir());
 logger.captureConsole();
 
-const blocklist = new Blocklist(dataDir(), { tempMs: Number(process.env.KARAOKE_BLOCK_TEMP_MS) || undefined }); // the env var is for tests
+const blocklist = new Blocklist(dataDir(), { tempMs: config.blockTempMs }); // the env var is for tests
 
 const PORT = Number(process.env.PORT ?? 3001);
 const app = express();
@@ -78,7 +79,7 @@ metrics.start();
 
 // ---------- HTTP API ----------
 startShareHostWatch();
-if (process.env.KARAOKE_FAKE_YOUTUBE === "1") installFakeYoutube(app); // tests and the stress test only
+if (config.fakeYoutube) installFakeYoutube(app); // tests and the stress test only
 publicRoutes(app, { rooms, blocklist });
 cspReportRoute(app);
 app.use("/api/admin", noStore, adminRouter({ io, rooms, playLog, auth: new AdminAuth(credentials), settings: siteSettings, logger, metrics, blocklist, dataDir: dataDir() }));

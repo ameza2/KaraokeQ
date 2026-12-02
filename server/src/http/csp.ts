@@ -2,6 +2,7 @@ import express, { type Express, type RequestHandler } from "express";
 import { getShareHost } from "../net.ts";
 import { deviceKey } from "../blocklist.ts";
 import { rateLimiter } from "../limits.ts";
+import { config } from "../config.ts";
 
 /*
  * Content-Security-Policy, REPORT-ONLY for now: browsers log what the policy would have
@@ -9,7 +10,7 @@ import { rateLimiter } from "../limits.ts";
  * (phones, the TV screen, casting, fullscreen) with a clean log, switch ENFORCE on.
  * See CONTEXT.md §10 for the checklist.
  */
-const ENFORCE = process.env.KARAOKE_CSP_ENFORCE === "1";
+const ENFORCE = config.cspEnforce;
 
 /**
  * Hostname services that resolve to the LAN address. The client checks the shareable

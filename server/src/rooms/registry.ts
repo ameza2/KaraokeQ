@@ -3,14 +3,15 @@ import type { Server } from "socket.io";
 import type { ClientToServer, ServerToClient } from "@karaoke/shared";
 import type { PlayLog } from "../playLog.ts";
 import { CODE_ALPHABET, Room } from "./room.ts";
+import { config } from "../config.ts";
 
 type IO = Server<ClientToServer, ServerToClient>;
 
 export class RoomRegistry {
   /** Live rooms allowed at once (each one holds memory and a play-log file). */
-  static readonly MAX_ROOMS = Number(process.env.KARAOKE_MAX_ROOMS) || 200;
+  static readonly MAX_ROOMS = config.maxRooms;
   /** Live rooms one device may have created at once (the rest of the server stays free for everyone else). */
-  static readonly MAX_ROOMS_PER_DEVICE = Number(process.env.KARAOKE_MAX_ROOMS_PER_ADDRESS) || 10;
+  static readonly MAX_ROOMS_PER_DEVICE = config.maxRoomsPerDevice;
   /** A room nobody is connected to is dropped after this long without activity (checked every 10 minutes). */
   static readonly IDLE_MS = 2 * 3600e3;
   private rooms = new Map<string, Room>();
