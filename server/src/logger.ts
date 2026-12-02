@@ -111,8 +111,12 @@ export class Logger {
 
   /** Run `work` after everything already queued for `file` (keeps lines in order). */
   private queue(file: string, work: (file: string) => Promise<void>) {
-    const next = (this.chains.get(file) ?? Promise.resolve()).then(() => work(file)).catch(() => {}); // can't log a logging failure
+    const next: Promise<void> = (this.chains.get(file) ?? Promise.resolve()).then(() => work(file)).catch(() => {}); // can't log a logging failure
     this.chains.set(file, next);
+    // forget the chain once it is idle, so the map holds only files being written now
+    void next.then(() => {
+      if (this.chains.get(file) === next) this.chains.delete(file);
+    });
   }
 
   /**

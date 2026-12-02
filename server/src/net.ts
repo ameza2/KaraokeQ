@@ -1,5 +1,6 @@
 import { lookup } from "node:dns/promises";
 import { networkInterfaces } from "node:os";
+import { onSweep } from "./sweeper.ts";
 
 /** This machine's IPv4 addresses on the local network. */
 export function lanIps(): string[] {
@@ -49,7 +50,7 @@ async function refresh() {
 
 export function startShareHostWatch() {
   void refresh();
-  setInterval(refresh, 10 * 60e3).unref(); // the LAN IP can change (DHCP)
+  onSweep(refresh, 10 * 60e3); // the LAN IP can change (DHCP)
 }
 
 /**

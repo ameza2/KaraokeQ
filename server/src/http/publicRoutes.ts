@@ -46,7 +46,7 @@ export function publicRoutes(app: Express, { rooms, blocklist }: { rooms: RoomRe
     if (room) res.json({ exists: true } satisfies RoomExistsResponse);
   });
 
-  const searchLimit = rateLimiter(30, 60e3); // paging counts too
+  const searchLimit = rateLimiter(scaled(30), 60e3); // paging counts too
   app.get("/api/search", async (req, res) => {
     if (!searchLimit(deviceKey(req.ip))) return void res.status(429).json({ error: "Slow down — too many searches." } satisfies ApiError);
     try {
@@ -61,7 +61,7 @@ export function publicRoutes(app: Express, { rooms, blocklist }: { rooms: RoomRe
     }
   });
 
-  const suggestLimit = rateLimiter(60, 60e3);
+  const suggestLimit = rateLimiter(scaled(60), 60e3);
   app.get("/api/suggest", async (req, res) => {
     if (!suggestLimit(deviceKey(req.ip))) return void res.json({ suggestions: [] } satisfies SuggestResponse);
     try {
