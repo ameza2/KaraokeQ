@@ -1,4 +1,5 @@
 import { config } from "./config.ts";
+import { onSweep } from "./sweeper.ts";
 /**
  * Shared building blocks for per-address limits (HTTP routes, socket events, connections).
  *
@@ -12,10 +13,10 @@ export const scaled = (n: number) => Math.max(1, Math.round(n * RATE_SCALE));
 /** Simple fixed-window rate limiter keyed by address (or any string). Returns false once `limit` is passed in a window. */
 export function rateLimiter(limit: number, windowMs: number) {
   const hits = new Map<string, { start: number; count: number }>();
-  setInterval(() => {
+  onSweep(() => {
     const now = Date.now();
     for (const [k, v] of hits) if (now - v.start > windowMs) hits.delete(k);
-  }, windowMs).unref();
+  }, windowMs);
   return (key: string) => {
     const now = Date.now();
     const h = hits.get(key);
@@ -33,10 +34,10 @@ export function rateLimiter(limit: number, windowMs: number) {
  */
 export function bucketLimiter(burst: number, perSecond: number) {
   const buckets = new Map<string, { tokens: number; last: number }>();
-  setInterval(() => {
+  onSweep(() => {
     const now = Date.now();
     for (const [k, b] of buckets) if (now - b.last > 60e3) buckets.delete(k);
-  }, 60e3).unref();
+  }, 60e3);
   return (key: string) => {
     const now = Date.now();
     const b = buckets.get(key) ?? { tokens: burst, last: now };

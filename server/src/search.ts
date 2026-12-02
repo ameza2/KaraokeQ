@@ -3,6 +3,7 @@ import { Innertube, Log, YTNodes } from "youtubei.js";
 import { LIMITS, type SearchPage, type VideoResult } from "@karaoke/shared";
 import { BoundedCache, semaphore } from "./boundedCache.ts";
 import { config } from "./config.ts";
+import { onSweep } from "./sweeper.ts";
 
 // The parser logs a warning for every node type YouTube has changed ("Type mismatch, got
 // DecoratedAvatarView expected AvatarView", dozens per search). Searching still works, so keep
@@ -174,7 +175,7 @@ export function sweepSearchCache() {
   suggestCache.sweep();
   embedCache.sweep();
 }
-setInterval(sweepSearchCache, SWEEP_EVERY).unref();
+onSweep(sweepSearchCache, SWEEP_EVERY);
 
 export const searchCacheSize = () => cache.size;
 

@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { onSweep } from "../sweeper.ts";
 
 export const SESSION_MS = 12 * 3600e3;
 /** Sessions one account may hold at once; a newer sign-in past this ends the oldest. */
@@ -15,7 +16,7 @@ export class SessionStore {
   private byToken = new Map<string, Session>();
 
   constructor(private readonly ttlMs = SESSION_MS, private readonly maxPerUser = MAX_PER_USER) {
-    setInterval(() => this.sweep(), 10 * 60e3).unref();
+    onSweep(() => this.sweep(), 10 * 60e3);
   }
 
   /** Start a session and return its token. */
