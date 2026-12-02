@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { Innertube, Log, YTNodes } from "youtubei.js";
 import type { SearchPage, VideoResult } from "@karaoke/shared";
+import { BoundedCache, semaphore } from "./boundedCache.ts";
 
 // The parser logs a warning for every node type YouTube has changed ("Type mismatch, got
 // DecoratedAvatarView expected AvatarView", dozens per search). Searching still works, so keep
@@ -91,6 +92,7 @@ export function setSearchBackend(next?: SearchBackend, now?: () => number) {
   clock = now ?? Date.now;
   cache.clear();
   embedCache.clear();
+  embedInflight.clear();
   suggestCache.clear();
   fetchLog.length = 0;
   backoffUntil = 0;
@@ -152,7 +154,6 @@ const failed = () => {
 
 interface Entry {
   id: string; // the version: a new entry gets a new one
-  at: number; // last used
   videos: VideoResult[]; // embeddable is filled in, in order, for the first `checked` of them
   checked: number;
   ids: Set<string>;
@@ -162,15 +163,15 @@ interface Entry {
   lock: Promise<void>; // serialises page fetches for this query
 }
 
-const cache = new Map<string, Entry>(); // oldest use first
+const cache = new BoundedCache<Entry>(MAX_QUERIES, TTL, { sliding: true, now: () => clock() }); // TTL counts from the last use
 
 const canFetch = (e: Entry) => !e.done && e.pages < MAX_PAGES && e.videos.length < MAX_VIDEOS;
 
 /** Remove searches nobody has used for a while. Runs on a timer; exported for tests. */
 export function sweepSearchCache() {
-  const now = clock();
-  for (const [key, e] of cache) if (now - e.at > TTL) cache.delete(key);
-  for (const [key, s] of suggestCache) if (now - s.at > SUGGEST_TTL) suggestCache.delete(key);
+  cache.sweep();
+  suggestCache.sweep();
+  embedCache.sweep();
 }
 setInterval(sweepSearchCache, SWEEP_EVERY).unref();
 
@@ -236,18 +237,12 @@ export async function searchVideos(rawQuery: string, rawPage: number, rawPageSiz
   if (!q) return { results: [], page: 0, pageSize, total: 0, complete: true, hasMore: false, hidden: 0, version: "" };
 
   const key = q.toLowerCase();
+  // get() counts as a use (last-used order, TTL from now); set() makes room for a new query
   let e = cache.get(key);
-  if (e && clock() - e.at > TTL) {
-    cache.delete(key);
-    e = undefined;
-  }
   if (!e) {
-    if (cache.size >= MAX_QUERIES) cache.delete(cache.keys().next().value!);
-    e = { id: randomUUID(), at: clock(), videos: [], checked: 0, ids: new Set(), feed: null, pages: 0, done: false, lock: Promise.resolve() };
+    e = { id: randomUUID(), videos: [], checked: 0, ids: new Set(), feed: null, pages: 0, done: false, lock: Promise.resolve() };
+    cache.set(key, e);
   }
-  e.at = clock();
-  cache.delete(key); // re-insert: the map stays ordered by last use
-  cache.set(key, e);
 
   const entry = e;
   const need = (wanted + 1) * pageSize;
@@ -328,39 +323,52 @@ function prefetch(e: Entry, q: string, need: number, playableOnly: boolean, who?
 
 /** Resolves when no search is still fetching in the background (for tests). */
 export const searchIdle = async () => {
-  await Promise.all([...cache.values()].map((e) => e.lock));
+  await Promise.all(cache.values().map((e) => e.lock));
 };
 
 // Autocomplete runs as people type, so many phones ask for the same few starts: remember the answers.
 const SUGGEST_TTL = 5 * 60e3;
 const MAX_SUGGESTIONS = 500;
-const suggestCache = new Map<string, { at: number; list: Promise<string[]> }>();
+const suggestCache = new BoundedCache<Promise<string[]>>(MAX_SUGGESTIONS, SUGGEST_TTL, { now: () => clock() });
 
 export async function suggest(q: string): Promise<string[]> {
   const query = q.trim().slice(0, 80);
   if (!query) return [];
   const key = query.toLowerCase();
   const known = suggestCache.get(key);
-  if (known && clock() - known.at <= SUGGEST_TTL) return known.list;
+  if (known) return known;
   const list = backend.suggest(query);
-  if (suggestCache.size >= MAX_SUGGESTIONS) suggestCache.delete(suggestCache.keys().next().value!);
-  suggestCache.set(key, { at: clock(), list });
+  suggestCache.set(key, list);
   list.catch(() => suggestCache.delete(key)); // never remember a failure
   return list;
 }
 
 // ---------- embeddability ----------
 
-const embedCache = new Map<string, boolean>();
+const EMBED_TTL = 24 * 3600e3; // a verdict, or a screen's mark, is looked at again after a day
+const MAX_EMBED_VERDICTS = 20_000;
+const OEMBED_AT_ONCE = Number(process.env.KARAOKE_OEMBED_CONCURRENCY) || 8; // oEmbed checks in flight, all searches together
 
-export async function isEmbeddable(videoId: string): Promise<boolean> {
+const embedCache = new BoundedCache<boolean>(MAX_EMBED_VERDICTS, EMBED_TTL, { now: () => clock() });
+const embedInflight = new Map<string, Promise<boolean>>(); // a video asked about twice at once is checked once
+const oembedGate = semaphore(OEMBED_AT_ONCE);
+
+export function isEmbeddable(videoId: string): Promise<boolean> {
   const known = embedCache.get(videoId);
-  if (known !== undefined) return known;
-  const ok = await backend.checkEmbeddable(videoId);
-  if (ok === null) return true;
-  if (embedCache.size > 20000) embedCache.clear();
-  embedCache.set(videoId, ok);
-  return ok;
+  if (known !== undefined) return Promise.resolve(known);
+  const running = embedInflight.get(videoId);
+  if (running) return running;
+  const check: Promise<boolean> = oembedGate(() => backend.checkEmbeddable(videoId))
+    .then((ok) => {
+      if (ok === null) return true; // could not tell: assume playable, and ask again next time
+      embedCache.set(videoId, ok);
+      return ok;
+    })
+    .finally(() => {
+      if (embedInflight.get(videoId) === check) embedInflight.delete(videoId);
+    });
+  embedInflight.set(videoId, check);
+  return check;
 }
 
 export const knownNotEmbeddable = (videoId: string) => embedCache.get(videoId) === false;

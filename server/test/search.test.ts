@@ -1,6 +1,6 @@
-import { beforeEach, describe, it } from "node:test";
+import { afterEach, beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { SearchBusyError, markNotEmbeddable, searchCacheSize, searchIdle, searchLimits, searchVideos, setSearchBackend, suggest, sweepSearchCache } from "../src/search.ts";
+import { SearchBusyError, isEmbeddable, knownNotEmbeddable, markNotEmbeddable, searchCacheSize, searchIdle, searchLimits, searchVideos, setSearchBackend, suggest, sweepSearchCache } from "../src/search.ts";
 import { createFakeBackend, type FakeOptions } from "../src/searchFake.ts";
 
 const HOUR = 3600e3;
@@ -18,6 +18,7 @@ const num = (id: string) => Number(id.slice(id.lastIndexOf("~") + 1));
 const none = () => false; // nothing is blocked
 
 beforeEach(() => useFake({ blocked: none }));
+afterEach(() => searchIdle()); // a look-ahead still running must not count against the next test's fake
 
 describe("paged search", () => {
   it("gives one slice per page, in order, without overlap", async () => {
@@ -316,5 +317,38 @@ describe("autocomplete", () => {
     await assert.rejects(suggest("oops"));
     fail = false;
     assert.equal((await suggest("oops")).length, 3);
+  });
+});
+
+describe("embed checks", () => {
+  it("asks YouTube once when the same video is wanted by several searches at once", async () => {
+    await Promise.all([isEmbeddable("dup~1"), isEmbeddable("dup~1"), isEmbeddable("dup~1")]);
+    assert.equal(fake.stats.embedChecks, 1);
+    await isEmbeddable("dup~1");
+    assert.equal(fake.stats.embedChecks, 1, "and the answer is remembered");
+  });
+
+  it("keeps all searches together under one limit on checks in flight", async () => {
+    const real = createFakeBackend({ blocked: none });
+    let inFlight = 0;
+    let peak = 0;
+    setSearchBackend({
+      ...real,
+      checkEmbeddable: async (id) => {
+        peak = Math.max(peak, ++inFlight);
+        await new Promise((r) => setTimeout(r, 2));
+        inFlight--;
+        return real.checkEmbeddable(id);
+      },
+    }, () => now);
+    await Promise.all(Array.from({ length: 40 }, (_, i) => isEmbeddable(`gate~${i}`)));
+    assert.ok(peak > 1 && peak <= 8, `peak ${peak}`);
+  });
+
+  it("forgets a verdict, and a screen's mark, after a day", async () => {
+    markNotEmbeddable("mark~1");
+    assert.equal(knownNotEmbeddable("mark~1"), true);
+    now += 25 * HOUR;
+    assert.equal(knownNotEmbeddable("mark~1"), false, "one screen's mistake does not last for ever");
   });
 });
