@@ -36,7 +36,7 @@ export async function startServer(env: Record<string, string> = {}): Promise<Tes
   const dataDir = mkdtempSync(path.join(tmpdir(), "karaoke-test-"));
   const child: ChildProcess = spawn(process.execPath, ["--import", "tsx", "src/index.ts"], {
     cwd: serverDir,
-    env: { ...process.env, PORT: String(port), KARAOKE_DATA_DIR: dataDir, KARAOKE_HOST_AWAY_MS: "700", KARAOKE_ROOM_CREATE_PER_MIN: "10000", KARAOKE_ONE_ROOM_PER_DEVICE: "0", ...env },
+    env: { ...process.env, PORT: String(port), KARAOKE_DATA_DIR: dataDir, KARAOKE_HOST_AWAY_MS: "700", KARAOKE_ROOM_CREATE_PER_MIN: "10000", KARAOKE_ONE_ROOM_PER_DEVICE: "0", KARAOKE_RATE_SCALE: "1000", KARAOKE_MAX_SOCKETS_PER_ADDRESS: "100000", KARAOKE_MAX_ROOMS_PER_ADDRESS: "100000", ...env },
     stdio: ["ignore", "pipe", "pipe"],
   });
   let out = "";

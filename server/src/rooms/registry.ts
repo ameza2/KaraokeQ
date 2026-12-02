@@ -9,6 +9,8 @@ type IO = Server<ClientToServer, ServerToClient>;
 export class RoomRegistry {
   /** Live rooms allowed at once (each one holds memory and a play-log file). */
   static readonly MAX_ROOMS = Number(process.env.KARAOKE_MAX_ROOMS) || 200;
+  /** Live rooms one device may have created at once (the rest of the server stays free for everyone else). */
+  static readonly MAX_ROOMS_PER_DEVICE = Number(process.env.KARAOKE_MAX_ROOMS_PER_ADDRESS) || 10;
   /** A room nobody is connected to is dropped after this long without activity (checked every 10 minutes). */
   static readonly IDLE_MS = 2 * 3600e3;
   private rooms = new Map<string, Room>();
@@ -29,14 +31,22 @@ export class RoomRegistry {
     }, 10 * 60e3).unref();
   }
 
-  /** A new room, or null when the server already has MAX_ROOMS. */
-  create(): Room | null {
+  /** How many live rooms this device created. */
+  roomsCreatedBy(device: string): number {
+    let n = 0;
+    for (const room of this.rooms.values()) if (room.creator === device) n++;
+    return n;
+  }
+
+  /** A new room, or null when the server already has MAX_ROOMS. `creator` is the device that asked for it. */
+  create(creator?: string): Room | null {
     if (this.rooms.size >= RoomRegistry.MAX_ROOMS) return null;
     let code: string;
     do {
       code = Array.from(randomBytes(4), (b) => CODE_ALPHABET[b % CODE_ALPHABET.length]).join("");
     } while (this.rooms.has(code));
     const room = new Room(this.io, code, this.log);
+    room.creator = creator ?? null;
     this.rooms.set(code, room);
     return room;
   }

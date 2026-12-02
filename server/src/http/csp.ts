@@ -1,6 +1,7 @@
 import express, { type Express, type RequestHandler } from "express";
 import { getShareHost } from "../net.ts";
-import { rateLimiter } from "../search.ts";
+import { deviceKey } from "../blocklist.ts";
+import { rateLimiter } from "../limits.ts";
 
 /*
  * Content-Security-Policy, REPORT-ONLY for now: browsers log what the policy would have
@@ -64,7 +65,7 @@ export function cspReportRoute(app: Express) {
   const parse = express.json({ type: ["application/csp-report", "application/reports+json", "application/json"], limit: "10kb" });
   app.post("/api/csp-report", parse, (req, res) => {
     res.status(204).end(); // always the same answer, whatever was sent
-    if (!allow(req.ip ?? "?")) return;
+    if (!allow(deviceKey(req.ip))) return;
     const body = req.body as unknown;
     const first = Array.isArray(body) ? (body[0] as { body?: Record<string, unknown> } | undefined)?.body : (body as { "csp-report"?: Record<string, unknown> } | undefined)?.["csp-report"];
     if (!first || typeof first !== "object") return;

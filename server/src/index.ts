@@ -11,7 +11,7 @@ import { SiteSettings } from "./siteSettings.ts";
 import { AdminAuth, FileCredentialStore } from "./admin/credentials.ts";
 import { adminRouter } from "./admin/routes.ts";
 import { Metrics } from "./metrics.ts";
-import { Blocklist, blockMessage } from "./blocklist.ts";
+import { Blocklist, blockMessage, deviceKey } from "./blocklist.ts";
 import { castLog } from "./playback/lounge.ts";
 import { publicRoutes } from "./http/publicRoutes.ts";
 import { installFakeYoutube } from "./searchFake.ts";
@@ -20,6 +20,8 @@ import { staticClient } from "./http/staticClient.ts";
 import { noStore, securityHeaders } from "./http/security.ts";
 import { cspHeader, cspReportRoute } from "./http/csp.ts";
 import { registerSocketHandlers, type SocketData } from "./sockets/index.ts";
+import { limitConnections } from "./sockets/rateLimit.ts";
+import { rateLimiter, scaled } from "./limits.ts";
 
 // Capture console output into the log files before anything else logs.
 const logger = new Logger(dataDir());
@@ -38,6 +40,13 @@ app.use((req, res, next) => {
   if (!blocklist.isPermanent(req.ip)) return next();
   res.status(403).json({ error: blockMessage({ blocked: true, permanent: true }) });
 });
+// A ceiling for every API route together (each route also has its own, tighter limit where it costs something),
+// so a route nobody thought to limit can't be hammered. Checked before any body is parsed.
+const apiLimit = rateLimiter(scaled(1200), 60e3);
+app.use("/api", (req, res, next) => {
+  if (apiLimit(deviceKey(req.ip))) return next();
+  res.status(429).json({ error: "Slow down, too many requests." });
+});
 app.use(cspHeader);
 app.use(express.json({ limit: "20kb" }));
 
@@ -50,6 +59,7 @@ const io = new Server<ClientToServer, ServerToClient, {}, SocketData>(http, {
 const playLog = new FilePlayLog(dataDir());
 console.log(`data folder: ${dataDir()} (play log, logs, settings, admin login)`);
 io.use((socket, next) => (blocklist.isPermanent(socketAddress(socket)) ? next(new Error(blockMessage({ blocked: true, permanent: true }))) : next()));
+limitConnections(io); // after the block check, so a refused device is never counted
 const rooms = new RoomRegistry(io, playLog);
 const siteSettings = new SiteSettings(dataDir());
 castLog.verbose = siteSettings.verboseCastLog;

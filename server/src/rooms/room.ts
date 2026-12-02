@@ -163,6 +163,8 @@ export class Room {
   /** Unique per room instance (codes get reused after a room expires). */
   readonly id = randomUUID();
   readonly createdAt = Date.now();
+  /** The device (see `deviceKey`) that created this room over the public API, so one device can't fill the server. */
+  creator: string | null = null;
 
   constructor(
     private io: IO,

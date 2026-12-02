@@ -375,24 +375,6 @@ export function unmarkNotEmbeddable(videoId: string) {
   if (embedCache.get(videoId) === false) embedCache.delete(videoId);
 }
 
-/** Simple fixed-window rate limiter keyed by IP. */
-export function rateLimiter(limit: number, windowMs: number) {
-  const hits = new Map<string, { start: number; count: number }>();
-  setInterval(() => {
-    const now = Date.now();
-    for (const [k, v] of hits) if (now - v.start > windowMs) hits.delete(k);
-  }, windowMs).unref();
-  return (key: string) => {
-    const now = Date.now();
-    const h = hits.get(key);
-    if (!h || now - h.start > windowMs) {
-      hits.set(key, { start: now, count: 1 });
-      return true;
-    }
-    return ++h.count <= limit;
-  };
-}
-
 /** Title and channel of any video (oEmbed, no API key), for videos started on the TV itself. */
 export async function videoInfo(videoId: string): Promise<{ title: string; channel: string } | null> {
   try {
