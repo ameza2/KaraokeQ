@@ -184,7 +184,7 @@ export function RoomView({ code, name, onRename, screenMode = false }: { code: s
       )}
       {casting && state.cast && !state.cast.connected && (
         <div className="banner">
-          The YouTube cast lost its connection to {state.cast.name}. It keeps trying, and the TV keeps playing its current video.
+          The YouTube cast lost its connection to {state.cast.name}. It keeps trying for a short while, and the TV keeps playing its current video.
           {hostPowers && (
             <>
               {" "}

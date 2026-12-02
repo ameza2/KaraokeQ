@@ -1,0 +1,60 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { Room } from "../src/rooms/room.ts";
+import { LoungeOutput } from "../src/playback/lounge.ts";
+import type { PlayLog } from "../src/playLog.ts";
+
+type IO = ConstructorParameters<typeof Room>[0];
+type Target = ConstructorParameters<typeof LoungeOutput>[0];
+
+/** A TV that is never contacted: records what the room asked of it. */
+class FakeTv extends LoungeOutput {
+  calls: string[] = [];
+  constructor(id: string) {
+    super({ name: "Living room", screenId: id, loungeToken: "t" } as unknown as Target);
+  }
+  override play = async () => void this.calls.push("play");
+  override syncNow = async () => void this.calls.push("sync");
+  override stop = async () => void this.calls.push("stop");
+  override dispose = async () => void this.calls.push("dispose");
+}
+
+function castingRoom() {
+  const sent: { event: string; payload: unknown }[] = [];
+  const target = { emit: (event: string, payload: unknown) => void sent.push({ event, payload }) };
+  const io = { to: () => target, in: () => target, sockets: { sockets: new Map() } } as unknown as IO;
+  const log = { openRoom() {}, closeRoom() {}, record() {} } as unknown as PlayLog;
+  const room = new Room(io, "TEST", log);
+  room.upsertSinger("ann", "Ann", "sock-ann");
+  room.assignHost("ann", "ann");
+  room.add({ videoId: "one", title: "One", channel: "c", duration: "3:00" }, "ann");
+  const tv = new FakeTv(`tv-${Math.random()}`);
+  room["cast"]["startCast"](tv);
+  return { room, tv, sent };
+}
+
+describe("a lost YouTube cast", () => {
+  it("is ended, so it is not retried: the room goes back to the screen output and the host is told", async () => {
+    const { room, tv, sent } = castingRoom();
+    assert.equal(room.mode, "lounge");
+    tv.emit("lost");
+    await new Promise((r) => setImmediate(r));
+    assert.equal(room.mode, "screen");
+    assert.equal(room.lounge, null);
+    assert.ok(tv.calls.includes("dispose"), "the link is closed, which stops its retry loop");
+    assert.equal(tv.calls.includes("stop"), false, "the TV is not sent a stop it cannot receive");
+    assert.equal(room.nowPlaying?.videoId, "one", "the song stays on stage for the next output");
+    assert.ok(sent.some((m) => JSON.stringify(m.payload).includes("Lost contact")), "the host is told");
+    await room.dispose();
+  });
+
+  it("ignores a late 'lost' from a TV that is no longer the room's output", async () => {
+    const { room, tv } = castingRoom();
+    await room.useScreen(); // stopped by hand first
+    const before = room.mode;
+    tv.emit("lost");
+    await new Promise((r) => setImmediate(r));
+    assert.equal(room.mode, before);
+    await room.dispose();
+  });
+});

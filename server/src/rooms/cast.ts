@@ -143,8 +143,12 @@ export class RoomCast {
       if (up) void lounge.syncNow();
       this.room.broadcast();
     });
+    // A short drop is retried by the lounge itself. After LOST_AFTER_MS the TV has most likely started a
+    // new session this pairing cannot rejoin, so the cast is ended: the host pairs again or opens a screen.
+    // The TV is left alone (we cannot reach it), and the song stays on stage for whichever output comes next.
     lounge.on("lost", () => {
-      if (this.room.hostId) this.room.notify(this.room.hostId, { level: "error", message: "Lost contact with the YouTube cast. It keeps playing its current video; reconnecting…" });
+      if (this.room.lounge !== lounge) return;
+      void this.useScreen("Lost contact with the YouTube cast. Pair it again, or open a screen to keep playing.", { leaveTv: true });
     });
   }
 
