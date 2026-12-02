@@ -131,3 +131,67 @@ describe("DeviceRegistry", () => {
     assert.equal(reg.isBlocked("10.1.0.50"), false, "deleting the file by hand lets it back in");
   });
 });
+
+describe("DeviceRegistry limit", () => {
+  const makeCapped = (sub: string, maxDevices: number) => {
+    now = Date.parse("2026-11-23T12:00:00Z");
+    const d = path.join(dir, sub);
+    return { d, reg: new DeviceRegistry(d, { now: () => now, recheckMs: 0, flushMs: 0, maxDevices }) };
+  };
+  /** One visit by a device that then leaves. */
+  const visit = (reg: DeviceRegistry, address: string) => {
+    reg.connect(`s-${address}`, address, "ua");
+    reg.disconnect(`s-${address}`);
+    now += 1000;
+  };
+
+  it("deletes the oldest plain records and their files once it holds more than the limit", async () => {
+    const { d, reg } = makeCapped("cap-plain", 10);
+    for (let i = 1; i <= 25; i++) visit(reg, `10.2.0.${i}`);
+    await reg.flush();
+    assert.ok(reg.size <= 10, `holds ${reg.size}`);
+    assert.equal(reg.get("10.2.0.1"), undefined, "the oldest went first");
+    assert.ok(reg.get("10.2.0.25"), "the newest is kept");
+    assert.equal(existsSync(fileOf(d, "10.2.0.1")), false, "its file was deleted");
+    assert.equal(existsSync(fileOf(d, "10.2.0.25")), true);
+    assert.equal(readdirSync(path.join(d, "devices")).length, reg.size, "the folder holds exactly the records in memory");
+  });
+
+  it("never evicts a blocked device, a note, a ban for good, a recent timeout or a device that is connected now", () => {
+    const { reg } = makeCapped("cap-keep", 8);
+    visit(reg, "10.3.0.1");
+    reg.block("10.3.0.1", "login", "auto");
+    reg.unblock("10.3.0.1"); // lifted, but the permanent ban stays in its history
+    visit(reg, "10.3.0.2");
+    reg.block("10.3.0.2", "admin", "admin"); // blocked right now
+    visit(reg, "10.3.0.3");
+    reg.setNote("10.3.0.3", "the neighbour");
+    visit(reg, "10.3.0.4");
+    reg.setLockout("10.3.0.4", "cast", { fails: 5, until: now + 60e3, last: now });
+    reg.connect("live", "10.3.0.5", "ua"); // still connected
+    now += 1000;
+    for (let i = 1; i <= 30; i++) visit(reg, `10.3.1.${i}`);
+    for (const kept of ["10.3.0.1", "10.3.0.2", "10.3.0.3", "10.3.0.4", "10.3.0.5"]) assert.ok(reg.get(kept), `${kept} was kept`);
+    assert.equal(reg.isBlocked("10.3.0.2"), true);
+  });
+
+  it("lets go of a run of wrong guesses once it is an hour old", () => {
+    const { reg } = makeCapped("cap-stale", 4);
+    visit(reg, "10.4.0.1");
+    reg.setLockout("10.4.0.1", "code", { fails: 2, until: 0, last: now });
+    now += 61 * 60e3;
+    for (let i = 1; i <= 8; i++) visit(reg, `10.4.1.${i}`);
+    assert.equal(reg.get("10.4.0.1"), undefined);
+  });
+
+  it("stops remembering brand-new addresses at twice the limit when nothing can be evicted", async () => {
+    const { d, reg } = makeCapped("cap-hard", 3);
+    for (let i = 1; i <= 20; i++) {
+      visit(reg, `10.5.0.${i}`);
+      reg.block(`10.5.0.${i}`, "admin", "admin"); // blocked records are never evicted
+    }
+    await reg.flush();
+    assert.equal(reg.size, 6, "twice the limit and no more");
+    assert.equal(readdirSync(path.join(d, "devices")).length, 6);
+  });
+});

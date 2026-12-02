@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync } from "node:fs";
 import path from "node:path";
 import type { ActiveDevice, DeviceBan, DeviceRecord } from "@karaoke/shared";
 import { writeFileAtomic } from "./atomicWrite.ts";
@@ -6,7 +6,10 @@ import { writeFileAtomic } from "./atomicWrite.ts";
 /**
  * What the server remembers about each device, kept for good: one JSON file per device in
  * `<data>/devices/<address>.json`. A device is its network address (a MAC address never reaches
- * a server across a router). Files are only ever added or changed here, never deleted.
+ * a server across a router; an IPv6 address stands for its whole /64, see `deviceKey`). Files are
+ * added and changed here, and only deleted to stay under `maxDevices` (see `evict`): the oldest
+ * plain records go first, never a blocked device, one with a note, one that was ever blocked for
+ * good, one connected now or one in a timeout.
  *
  * Whether a device is blocked for good lives in its file (`status`), so editing a file by hand
  * (set `status` to "ok", `blocked` to null) lets it back in within a few seconds, no restart.
@@ -20,7 +23,12 @@ export interface DeviceOptions {
   recheckMs?: number;
   flushMs?: number;
   now?: () => number;
+  /** Records kept (default `KARAOKE_MAX_DEVICES` or 5000). Past it the oldest plain ones are deleted. */
+  maxDevices?: number;
 }
+
+/** A run of wrong guesses counts as recent for this long (the same hour the lockout remembers it). */
+const RECENT_RUN_MS = 60 * 60e3;
 
 /** Lists in a file stop growing here (the oldest entry goes), so one file stays small. */
 const CAP = { bans: 200, names: 50, rooms: 100, userAgents: 20 };
@@ -104,9 +112,11 @@ export class DeviceRegistry {
   private timer?: NodeJS.Timeout;
   private readonly recheckMs: number;
   private readonly now: () => number;
+  private readonly maxDevices: number;
 
   constructor(dataDir: string, opts: DeviceOptions = {}) {
     this.dir = path.join(dataDir, "devices");
+    this.maxDevices = opts.maxDevices ?? (Number(process.env.KARAOKE_MAX_DEVICES) || 5000);
     this.recheckMs = opts.recheckMs ?? 3000;
     this.now = opts.now ?? Date.now;
     this.loadAll();
@@ -351,9 +361,38 @@ export class DeviceRegistry {
     if (!r) {
       const at = this.iso();
       r = { address, firstSeen: at, lastSeen: at, connections: 0, status: "ok", blocked: null, note: "", failures: {}, lastFailureAt: null, lockouts: {}, bans: [], names: [], rooms: [], userAgents: [] };
+      if (this.records.size >= this.maxDevices) this.evict();
+      // A flood of new addresses that nothing can be evicted for: stop remembering new ones (the changes
+      // made to this throwaway record are never written), so the folder cannot grow without bound.
+      if (this.records.size >= this.maxDevices * 2) return r;
       this.records.set(address, r);
     }
     return r;
+  }
+
+  /** Make room: delete the oldest plain records (and their files) down to 95% of the limit. */
+  private evict() {
+    const now = this.now();
+    const connected = new Set([...this.live.values()].map((l) => l.key));
+    const plain = (r: DeviceRecord) =>
+      r.status !== "blocked" &&
+      !r.note &&
+      !connected.has(r.address) &&
+      !r.bans.some((b) => b.kind === "permanent") &&
+      !Object.values(r.lockouts).some((l) => (l.until ? Date.parse(l.until) || 0 : 0) > now || now - (Date.parse(l.last) || 0) < RECENT_RUN_MS);
+    const target = Math.floor(this.maxDevices * 0.95);
+    const oldestFirst = [...this.records.values()].filter(plain).sort((a, b) => a.lastSeen.localeCompare(b.lastSeen));
+    for (const r of oldestFirst) {
+      if (this.records.size <= target) break;
+      this.records.delete(r.address);
+      this.stamps.delete(r.address);
+      this.dirty.delete(r.address);
+      try {
+        unlinkSync(path.join(this.dir, deviceFileName(r.address)));
+      } catch {
+        /* never written yet, or already gone */
+      }
+    }
   }
 
   private push<T>(items: T[], item: T, cap: number) {

@@ -151,6 +151,26 @@ describe("Blocklist", () => {
     assert.equal(deviceKey(undefined), "?");
   });
 
+  it("counts an IPv6 address as its whole /64 network, so rotating the rest of the address changes nothing", () => {
+    const a = deviceKey("2001:db8:1:2:aaaa:bbbb:cccc:dddd");
+    assert.equal(a, "2001:db8:1:2::");
+    assert.equal(deviceKey("2001:DB8:1:2::1"), a, "case and compression do not matter");
+    assert.equal(deviceKey("2001:db8:1:2:0:0:0:ffff"), a);
+    assert.equal(deviceKey("fe80::1%eth0"), "fe80:0:0:0::", "a zone is not part of the address");
+    assert.notEqual(deviceKey("2001:db8:1:3::1"), a, "another /64 is another device");
+    assert.equal(deviceKey("::1"), "::1", "loopback stays as it is");
+    assert.equal(deviceKey("::"), "::");
+    assert.equal(deviceKey("not an address:"), "not an address:", "text that is not an address is left alone");
+  });
+
+  it("locks out a whole IPv6 network after wrong guesses from different addresses inside it", () => {
+    const { list } = make("v6");
+    for (let i = 0; i < 4; i++) assert.equal(list.fail("code", `2001:db8:9:9:${i}::1`).blocked, false);
+    assert.equal(list.fail("code", "2001:db8:9:9:ffff::2").blocked, true, "the fifth guess, from a fifth address, bans the network");
+    assert.equal(list.status("code", "2001:db8:9:9:1234::").blocked, true);
+    assert.equal(list.status("code", "2001:db8:9:8::1").blocked, false, "a different /64 is unaffected");
+  });
+
   it("gives the cast scope a timeout only: any number of misses never bans for good", () => {
     const { list } = make("cast");
     for (let i = 0; i < 40; i++) {

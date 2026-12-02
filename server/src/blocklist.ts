@@ -1,3 +1,4 @@
+import { isIPv6 } from "node:net";
 import { DeviceRegistry } from "./devices.ts";
 
 /**
@@ -52,8 +53,42 @@ export function blockMessage(s: BlockStatus): string {
   return `Too many wrong attempts. Try again in ${min} minute${min === 1 ? "" : "s"}.`;
 }
 
-/** One address, whichever way the socket spells it ("::ffff:1.2.3.4" is 1.2.3.4). */
-export const deviceKey = (address: string | undefined) => (address ?? "?").replace(/^::ffff:/i, "").toLowerCase();
+/** The eight 16-bit groups of an IPv6 address, or null when the text is not one. */
+function ipv6Groups(address: string): number[] | null {
+  if (!isIPv6(address)) return null;
+  const part = (s: string): number[] =>
+    s === ""
+      ? []
+      : s.split(":").flatMap((g) => {
+          if (!g.includes(".")) return [parseInt(g, 16)]; // an embedded IPv4 tail takes two groups
+          const [a, b, c, d] = g.split(".").map(Number);
+          return [a * 256 + b, c * 256 + d];
+        });
+  const [head, tail] = address.split("::");
+  const groups = tail === undefined ? part(head) : [...part(head), ...Array<number>(8 - part(head).length - part(tail).length).fill(0), ...part(tail)];
+  return groups.length === 8 && groups.every((g) => Number.isInteger(g)) ? groups : null;
+}
+
+/**
+ * The network of an IPv6 address: its first 64 bits. One household or one phone has a whole /64 and
+ * can use any address inside it (privacy extensions rotate them on purpose), so counting limits and
+ * bans per full address would let one client dodge every one of them. Loopback stays as it is.
+ */
+function ipv6Network(address: string): string {
+  const groups = ipv6Groups(address.split("%")[0]); // a zone like "fe80::1%eth0" is not part of the address
+  if (!groups) return address;
+  if (groups.slice(0, 7).every((g) => g === 0)) return groups[7] === 1 ? "::1" : "::";
+  return `${groups.slice(0, 4).map((g) => g.toString(16)).join(":")}::`;
+}
+
+/**
+ * One device, whichever way the socket spells its address: "::ffff:1.2.3.4" is 1.2.3.4, and an IPv6
+ * address stands for its whole /64 network (written like "2001:db8:0:0::").
+ */
+export function deviceKey(address: string | undefined): string {
+  const a = (address ?? "?").replace(/^::ffff:/i, "").toLowerCase();
+  return a.includes(":") ? ipv6Network(a) : a;
+}
 
 export class Blocklist {
   readonly devices: DeviceRegistry;
