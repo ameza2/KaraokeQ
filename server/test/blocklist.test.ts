@@ -84,6 +84,7 @@ describe("Blocklist", () => {
     const file = path.join(d, "devices", "10.0.0.11.json");
     const record = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
     writeFileSync(file, JSON.stringify({ ...record, status: "ok", blocked: null }, null, 2));
+    await again.devices.rescan();
     assert.equal(again.status("login", "10.0.0.11").blocked, false, "editing the file takes effect without a restart");
   });
 
@@ -95,6 +96,7 @@ describe("Blocklist", () => {
     }
     await new Promise((r) => setTimeout(r, 50));
     writeFileSync(path.join(d, "devices", "10.0.0.12.json"), "{not json");
+    await list.devices.rescan();
     assert.equal(list.status("login", "10.0.0.12").blocked, true);
   });
 
@@ -121,13 +123,16 @@ describe("Blocklist", () => {
     assert.equal(list.status("login", "10.0.0.21").blocked, true);
 
     writeFileSync(file, JSON.stringify({ ...record, lockouts: {} }, null, 2));
+    await list.devices.rescan();
     assert.equal(list.status("login", "10.0.0.21").blocked, false, "deleting the scope's entry lifts the timeout");
     for (let i = 0; i < 4; i++) assert.equal(list.fail("login", "10.0.0.21").blocked, false, "and the count starts again");
 
     await list.devices.flush(); // an edit made while the server still has an unsaved change to the same device would lose to it
     writeFileSync(file, JSON.stringify({ ...record, lockouts: { login: { fails: 5, until: new Date(now + 600e3).toISOString(), last: new Date(now).toISOString() } } }, null, 2));
+    await list.devices.rescan();
     assert.deepEqual(list.status("login", "10.0.0.21"), { blocked: true, permanent: false, retryAfterMs: 600e3 }, "a future `until` written by hand bans the device");
     writeFileSync(file, JSON.stringify({ ...record, lockouts: { login: { fails: 5, until: new Date(now - 1000).toISOString(), last: new Date(now).toISOString() } } }, null, 2));
+    await list.devices.rescan();
     assert.equal(list.status("login", "10.0.0.21").blocked, false, "a past `until` lifts it");
   });
 

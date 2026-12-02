@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync } from "node:fs";
+import { readdir, stat } from "node:fs/promises";
 import path from "node:path";
-import type { ActiveDevice, DeviceBan, DeviceRecord } from "@karaoke/shared";
+import type { ActiveDevice, DeviceRecord } from "@karaoke/shared";
 import { writeFileAtomic } from "./atomicWrite.ts";
 
 /**
@@ -37,6 +38,8 @@ export const deviceFileName = (key: string) => `${key.replace(/[^a-z0-9.-]/gi, "
 
 const str = (v: unknown, fallback = "") => (typeof v === "string" ? v : fallback);
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+/** An ISO time as milliseconds; 0 for none or unreadable. */
+const ms = (iso: string | null | undefined) => (iso ? Date.parse(iso) || 0 : 0);
 const list = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.filter((x): x is Record<string, unknown> => typeof x === "object" && x !== null) : []);
 
 /** Fill in anything missing, so a hand-edited or older file still loads. */
@@ -107,9 +110,12 @@ export class DeviceRegistry {
   private stamps = new Map<string, string>();
   private dirty = new Set<string>();
   private live = new Map<string, Live>();
-  private checkedAt = 0;
   private writing: Promise<void> = Promise.resolve();
   private timer?: NodeJS.Timeout;
+  private scanTimer?: NodeJS.Timeout;
+  /** When `evict` may run again after it found nothing to delete. */
+  private nextEvictAt = 0;
+  private static readonly EVICT_RETRY_MS = 60_000;
   private readonly recheckMs: number;
   private readonly now: () => number;
   private readonly maxDevices: number;
@@ -126,6 +132,11 @@ export class DeviceRegistry {
       this.timer = setInterval(() => void this.flush(), flushMs);
       this.timer.unref();
     }
+    // recheckMs 0 (tests) means no timer: they call rescan() when they have edited a file
+    if (this.recheckMs > 0) {
+      this.scanTimer = setInterval(() => void this.rescan(), this.recheckMs);
+      this.scanTimer.unref();
+    }
   }
 
   private iso = () => new Date(this.now()).toISOString();
@@ -133,18 +144,15 @@ export class DeviceRegistry {
   // ----- reading -----
 
   get(address: string): DeviceRecord | undefined {
-    this.refresh();
     return this.records.get(address);
   }
 
   /** Blocked for good? Checked on every request, so it stays cheap. */
   isBlocked(address: string): boolean {
-    this.refresh();
     return this.records.get(address)?.status === "blocked";
   }
 
   blocked(): DeviceRecord[] {
-    this.refresh();
     return [...this.records.values()].filter((r) => r.status === "blocked").sort((a, b) => (b.blocked?.at ?? "").localeCompare(a.blocked?.at ?? ""));
   }
 
@@ -154,7 +162,6 @@ export class DeviceRegistry {
 
   /** Most recently seen first. `q` matches an address, name, room code or note. */
   recent(limit: number, q = ""): DeviceRecord[] {
-    this.refresh();
     const needle = q.trim().toLowerCase();
     const match = (r: DeviceRecord) =>
       !needle ||
@@ -246,7 +253,7 @@ export class DeviceRegistry {
   lockout(address: string, scope: string): { fails: number; until: number; last: number } | undefined {
     const l = this.get(address)?.lockouts[scope];
     if (!l) return undefined;
-    return { fails: l.fails, until: l.until ? Date.parse(l.until) || 0 : 0, last: Date.parse(l.last) || 0 };
+    return { fails: l.fails, until: ms(l.until), last: ms(l.last) };
   }
 
   /** Save the run (or forget it with `undefined`). A timeout that starts is saved at once. */
@@ -264,11 +271,10 @@ export class DeviceRegistry {
 
   /** Timeouts running now, for the admin page. */
   timeouts(nowMs: number): { address: string; scope: string; fails: number; retryAfterMs: number }[] {
-    this.refresh();
     const out: { address: string; scope: string; fails: number; retryAfterMs: number }[] = [];
     for (const r of this.records.values()) {
       for (const [scope, l] of Object.entries(r.lockouts)) {
-        const until = l.until ? Date.parse(l.until) || 0 : 0;
+        const until = ms(l.until);
         if (until > nowMs) out.push({ address: r.address, scope, fails: l.fails, retryAfterMs: until - nowMs });
       }
     }
@@ -279,21 +285,23 @@ export class DeviceRegistry {
 
   /** Block for good. False when it already was. */
   block(address: string, scope: string, by: "auto" | "admin", note?: string): boolean {
-    this.refresh();
     const r = this.ensure(address);
     if (r.status === "blocked") return false;
-    const at = this.iso();
-    r.status = "blocked";
-    r.blocked = { at, scope, by };
+    this.applyBlock(r, scope, by);
     if (note) r.note = note.slice(0, 200);
-    this.push(r.bans, { kind: "permanent", scope, by, at, until: null, liftedAt: null }, CAP.bans);
     this.touch(address, true);
     return true;
   }
 
+  /** The record's side of a block for good: its status, and the ban in its history (capped like every other). */
+  private applyBlock(r: DeviceRecord, scope: string, by: "auto" | "admin", at = this.iso()) {
+    r.status = "blocked";
+    r.blocked = { at, scope, by };
+    this.push(r.bans, { kind: "permanent", scope, by, at, until: null, liftedAt: null }, CAP.bans);
+  }
+
   /** Let a device back in: lifts a block for good and ends any timeout. False when there was nothing to lift. */
   unblock(address: string): boolean {
-    this.refresh();
     const r = this.records.get(address);
     if (!r) return false;
     const at = this.iso();
@@ -361,7 +369,12 @@ export class DeviceRegistry {
     if (!r) {
       const at = this.iso();
       r = { address, firstSeen: at, lastSeen: at, connections: 0, status: "ok", blocked: null, note: "", failures: {}, lastFailureAt: null, lockouts: {}, bans: [], names: [], rooms: [], userAgents: [] };
-      if (this.records.size >= this.maxDevices) this.evict();
+      if (this.records.size >= this.maxDevices && this.now() >= this.nextEvictAt) {
+        this.evict();
+        // Nothing could go (all blocked, noted, connected or mid-run): a scan and sort for every new
+        // address would let a flood of them cost the server more than it costs the flood.
+        if (this.records.size >= this.maxDevices) this.nextEvictAt = this.now() + DeviceRegistry.EVICT_RETRY_MS;
+      }
       // A flood of new addresses that nothing can be evicted for: stop remembering new ones (the changes
       // made to this throwaway record are never written), so the folder cannot grow without bound.
       if (this.records.size >= this.maxDevices * 2) return r;
@@ -379,7 +392,7 @@ export class DeviceRegistry {
       !r.note &&
       !connected.has(r.address) &&
       !r.bans.some((b) => b.kind === "permanent") &&
-      !Object.values(r.lockouts).some((l) => (l.until ? Date.parse(l.until) || 0 : 0) > now || now - (Date.parse(l.last) || 0) < RECENT_RUN_MS);
+      !Object.values(r.lockouts).some((l) => ms(l.until) > now || now - ms(l.last) < RECENT_RUN_MS);
     const target = Math.floor(this.maxDevices * 0.95);
     const oldestFirst = [...this.records.values()].filter(plain).sort((a, b) => a.lastSeen.localeCompare(b.lastSeen));
     for (const r of oldestFirst) {
@@ -442,41 +455,67 @@ export class DeviceRegistry {
     }
   }
 
-  /** Pick up hand edits: a changed file is reloaded, a new file is added, a deleted file is forgotten. */
-  private refresh() {
-    const t = this.now();
-    if (t - this.checkedAt < this.recheckMs) return;
-    this.checkedAt = t;
+  /** How many files are looked at between yields to the event loop. */
+  private static readonly SCAN_BATCH = 64;
+  private rescanning: Promise<void> | null = null;
+
+  /**
+   * Pick up hand edits: a changed file is reloaded, a new file is added, a deleted file is
+   * forgotten. Runs from a timer (every `recheckMs`), never from a request: the folder can hold
+   * thousands of files, and a request only ever reads the records already in memory. Tests that
+   * edit a file by hand wait for this. Calls made while a scan runs share it.
+   */
+  rescan(): Promise<void> {
+    this.rescanning ??= this.scanFolder().finally(() => (this.rescanning = null));
+    return this.rescanning;
+  }
+
+  private async scanFolder() {
     let names: string[];
     try {
-      names = readdirSync(this.dir).filter((n) => n.endsWith(".json"));
+      names = (await readdir(this.dir)).filter((n) => n.endsWith(".json"));
     } catch {
       return;
     }
     const present = new Set<string>();
     const keyOfFile = new Map([...this.stamps.keys()].map((k) => [deviceFileName(k), k]));
-    for (const name of names) {
-      const file = path.join(this.dir, name);
-      const stamp = this.stamp(file);
-      const key = keyOfFile.get(name);
-      if (key) {
-        present.add(key);
-        if (this.dirty.has(key) || this.stamps.get(key) === stamp) continue;
-        this.stamps.set(key, stamp);
-        const r = this.read(file);
-        if (r && r.address === key) this.records.set(key, r);
-        continue;
-      }
-      const r = this.read(file);
-      if (!r || this.records.has(r.address)) continue;
-      this.records.set(r.address, r);
-      this.stamps.set(r.address, stamp);
-      present.add(r.address);
+    for (let i = 0; i < names.length; i += DeviceRegistry.SCAN_BATCH) {
+      const batch = names.slice(i, i + DeviceRegistry.SCAN_BATCH);
+      const stamps = await Promise.all(batch.map((name) => this.stampAsync(path.join(this.dir, name))));
+      batch.forEach((name, j) => this.applyFile(name, stamps[j], keyOfFile, present));
     }
     for (const key of [...this.stamps.keys()]) {
       if (present.has(key) || this.dirty.has(key)) continue;
       this.stamps.delete(key); // the file was deleted by hand: forget the device
       this.records.delete(key);
+    }
+  }
+
+  /** One file seen by a scan (the state is read after the awaits, so a change made meanwhile wins). */
+  private applyFile(name: string, stamp: string, keyOfFile: Map<string, string>, present: Set<string>) {
+    const file = path.join(this.dir, name);
+    const key = keyOfFile.get(name);
+    if (key) {
+      present.add(key);
+      if (this.dirty.has(key) || this.stamps.get(key) === stamp) return;
+      this.stamps.set(key, stamp);
+      const r = this.read(file);
+      if (r && r.address === key) this.records.set(key, r);
+      return;
+    }
+    const r = this.read(file);
+    if (!r || this.records.has(r.address)) return;
+    this.records.set(r.address, r);
+    this.stamps.set(r.address, stamp);
+    present.add(r.address);
+  }
+
+  private async stampAsync(file: string) {
+    try {
+      const s = await stat(file);
+      return `${s.mtimeMs}:${s.size}`;
+    } catch {
+      return "";
     }
   }
 
@@ -494,10 +533,7 @@ export class DeviceRegistry {
         if (r.status === "blocked") continue;
         const at = str(e.since) || this.iso();
         const scope = str(e.scope) || "login";
-        r.status = "blocked";
-        r.blocked = { at, scope, by: "auto" };
-        const ban: DeviceBan = { kind: "permanent", scope, by: "auto", at, until: null, liftedAt: null };
-        r.bans.push(ban);
+        this.applyBlock(r, scope, "auto", at);
         this.dirty.add(key);
       }
       renameSync(file, `${file}.migrated`);

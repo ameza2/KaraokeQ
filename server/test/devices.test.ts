@@ -126,8 +126,10 @@ describe("DeviceRegistry", () => {
     await reg.flush();
     const record = read(d, "10.1.0.9");
     writeFileSync(fileOf(d, "10.1.0.50"), JSON.stringify({ ...record, address: "10.1.0.50", status: "blocked", blocked: { at: "2026-11-02T00:00:00Z", scope: "admin", by: "admin" } }));
+    await reg.rescan();
     assert.equal(reg.isBlocked("10.1.0.50"), true, "a file dropped in the folder blocks that device");
     rmSync(fileOf(d, "10.1.0.50"));
+    await reg.rescan();
     assert.equal(reg.isBlocked("10.1.0.50"), false, "deleting the file by hand lets it back in");
   });
 });
@@ -182,6 +184,21 @@ describe("DeviceRegistry limit", () => {
     now += 61 * 60e3;
     for (let i = 1; i <= 8; i++) visit(reg, `10.4.1.${i}`);
     assert.equal(reg.get("10.4.0.1"), undefined);
+  });
+
+  it("does not look for something to evict on every new address once a look found nothing", () => {
+    const { reg } = makeCapped("cap-cooldown", 4);
+    for (let i = 1; i <= 4; i++) {
+      visit(reg, `10.6.0.${i}`);
+      reg.block(`10.6.0.${i}`, "admin", "admin"); // nothing can go
+    }
+    visit(reg, "10.6.1.1"); // looks, finds nothing, and holds off
+    visit(reg, "10.6.1.2"); // two plain records are now held, and could go
+    assert.equal(reg.size, 6, "still inside the pause: no look, so nothing was deleted");
+    now += 61_000;
+    visit(reg, "10.6.1.3");
+    assert.equal(reg.get("10.6.1.1"), undefined, "after the pause it looked again and deleted the oldest plain record");
+    assert.equal(reg.size, 5);
   });
 
   it("stops remembering brand-new addresses at twice the limit when nothing can be evicted", async () => {
