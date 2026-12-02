@@ -36,8 +36,9 @@ export class EmbedBlockPolicy {
     // (e.g. the same Premium account is also casting to the TV). That says nothing about the video.
     const interrupted = codeBlocked && !!played && !!screen;
     const embedBlocked = codeBlocked && !interrupted;
-    console.warn(
-      `[${this.room.code}] screen error ${errorCode} on ${item.videoId} "${item.title}" — screen ${screen?.host ?? "?"} (${screen?.browser ?? "?"})${screen?.ipAddress ? " [raw IP]" : ""}${interrupted ? " [after it started playing]" : ""}`,
+    this.room.say(
+      `screen error ${errorCode} on ${item.videoId} "${item.title}" — screen ${screen?.host ?? "?"} (${screen?.browser ?? "?"})${screen?.ipAddress ? " [raw IP]" : ""}${interrupted ? " [after it started playing]" : ""}`,
+      "warn",
     );
     if (interrupted && screen) return this.holdForLimit(item, screen);
 

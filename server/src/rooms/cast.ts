@@ -209,22 +209,17 @@ export class RoomCast {
     const flags = await Promise.all(items.map((x) => isEmbeddable(x.videoId)));
     const blocked = new Set(items.filter((_, i) => !flags[i]).map((x) => x.id));
     if (blocked.size === 0) return;
-    const dropped = items.filter((x) => blocked.has(x.id));
-    this.room.queue = this.room.queue.filter((x) => !blocked.has(x.id));
-    const lostStage = !!this.room.nowPlaying && blocked.has(this.room.nowPlaying.id);
-    for (const x of dropped) this.room.say(`dropped "${x.title}" (${x.videoId}): only plays on YouTube`);
-    const bySinger = new Map<string, QueueItem[]>();
-    for (const x of dropped) bySinger.set(x.singerId, [...(bySinger.get(x.singerId) ?? []), x]);
-    for (const [singerId, list] of bySinger)
-      this.room.notify(singerId, {
-        level: "error",
-        message: list.length === 1 ? `"${list[0].title}" only plays on YouTube, so it was removed.` : `${list.length} of your songs only play on YouTube, so they were removed.`,
-      });
-    if (lostStage) {
-      // dropped, not played: it isn't logged or added to the history
-      this.room.nowPlaying = null;
-      this.room.start(this.room.queue.shift() ?? null);
-    } else this.room.broadcast();
+    // dropped, not played: nothing is logged or added to the history
+    this.room.dropWhere((x) => blocked.has(x.id), (dropped) => {
+      for (const x of dropped) this.room.say(`dropped "${x.title}" (${x.videoId}): only plays on YouTube`);
+      const bySinger = new Map<string, QueueItem[]>();
+      for (const x of dropped) bySinger.set(x.singerId, [...(bySinger.get(x.singerId) ?? []), x]);
+      for (const [singerId, list] of bySinger)
+        this.room.notify(singerId, {
+          level: "error",
+          message: list.length === 1 ? `"${list[0].title}" only plays on YouTube, so it was removed.` : `${list.length} of your songs only play on YouTube, so they were removed.`,
+        });
+    });
   }
 
   /** Stop casting and carry on from the same spot on the browser screen. */

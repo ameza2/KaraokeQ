@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
-import type { Server } from "socket.io";
+import type { Server, Socket } from "socket.io";
 import type { ClientToServer, Notice, OutputMode, Progress, QueueItem, ReplacedBy, RoomSettings, ScreenCommand, RoomState, ServerToClient, VideoResult } from "@karaoke/shared";
 import type { PlaybackOutput } from "../playback/output.ts";
 import { ScreenOutput } from "../playback/screen.ts";
@@ -71,7 +71,7 @@ export class Room {
     const wait = this.hostAwaySince + Room.HOST_AWAY_MS - Date.now();
     if (wait > 0) {
       // tell everyone when the host becomes claimable
-      this.hostAwayTimer = setTimeout(() => this.broadcast(), wait + 50);
+      this.hostAwayTimer = setTimeout(() => this.broadcast(), wait + Room.CLAIMABLE_GRACE_MS);
       this.hostAwayTimer.unref();
     }
   }
@@ -181,9 +181,9 @@ export class Room {
   /** Total songs that have left the stage in this room. */
   playCount = 0;
 
-  /** Room event log line (the logger files these under the room's code). */
-  say(message: string) {
-    console.log(`[${this.code}] ${message}`);
+  /** Room event log line (the logger files these under the room's code, by the `[CODE] ` prefix only this method writes). */
+  say(message: string, level: "log" | "warn" | "error" = "log") {
+    console[level](`[${this.code}] ${message}`);
   }
 
   /**
@@ -260,9 +260,30 @@ export class Room {
     };
   }
 
+  /** After a send, further changes wait this long and go out as one (a party joining sends one state, not one each). */
+  static readonly BROADCAST_GAP_MS = Number(process.env.KARAOKE_BROADCAST_GAP_MS ?? 100);
+  private broadcastGate: NodeJS.Timeout | null = null;
+  private broadcastPending = false;
+
+  /** Send the room's state to everyone: now, unless one just went out, then one more when the gap ends. */
   broadcast() {
     this.touch();
+    if (this.broadcastGate) {
+      this.broadcastPending = true;
+      return;
+    }
+    this.sendState();
+  }
+
+  private sendState() {
+    this.broadcastPending = false;
     this.io.to(this.channel).emit("room:state", this.state());
+    if (Room.BROADCAST_GAP_MS <= 0) return;
+    this.broadcastGate = setTimeout(() => {
+      this.broadcastGate = null;
+      if (this.broadcastPending) this.sendState();
+    }, Room.BROADCAST_GAP_MS);
+    this.broadcastGate.unref();
   }
 
   notify(singerId: string, notice: Notice) {
@@ -286,14 +307,21 @@ export class Room {
    * and drop it. `by` says what took over, for the message the old screen shows.
    */
   replaceScreens(except: string | null, by: ReplacedBy) {
-    for (const id of [...this.screens]) {
-      if (id === except) continue;
-      const old = this.io.sockets.sockets.get(id);
-      old?.emit("screen:replaced", by);
-      old?.leave(`screen:${this.code}`); // stop it receiving commands right away
-      old?.disconnect(); // the client also hangs up on "screen:replaced" and won't rejoin
-      this.disconnect(id); // freezes the playback clock at the old screen's position
+    for (const id of [...this.screens]) if (id !== except) this.hangUp(id, (s) => s.emit("screen:replaced", by));
+  }
+
+  /**
+   * Take one screen out of the room: tell it why (`tell`), stop its commands right away, hang up
+   * (the client also hangs up and won't rejoin) and freeze the playback clock where it left off.
+   */
+  private hangUp(id: string, tell: (socket: Socket<ClientToServer, ServerToClient>) => void) {
+    const socket = this.io.sockets.sockets.get(id);
+    if (socket) {
+      tell(socket);
+      socket.leave(`screen:${this.code}`);
+      socket.disconnect();
     }
+    this.disconnect(id);
   }
 
   /** A new screen code. Only screens that join from now on need it: the current screen keeps playing. */
@@ -306,13 +334,7 @@ export class Room {
   /** Hang up every browser screen (the admin's stop button). They are told why and don't rejoin on their own. */
   stopScreens(message: string): number {
     const ids = [...this.screens];
-    for (const id of ids) {
-      const socket = this.io.sockets.sockets.get(id);
-      socket?.emit("room:closed", { message });
-      socket?.leave(`screen:${this.code}`);
-      socket?.disconnect();
-      this.disconnect(id); // freezes the playback clock where the screen left it
-    }
+    for (const id of ids) this.hangUp(id, (s) => s.emit("room:closed", { message }));
     if (ids.length > 0) {
       this.say(`${ids.length} screen${ids.length === 1 ? "" : "s"} stopped by the admin`);
       this.broadcast();
@@ -379,6 +401,23 @@ export class Room {
     const [item] = this.queue.splice(idx, 1);
     this.queue.splice(Math.max(0, Math.min(toIndex, this.queue.length)), 0, item);
     this.broadcast();
+  }
+
+  /**
+   * Take out every song that matches, the one on stage too: nothing is logged or put in history.
+   * `onDropped` runs first (to tell the singers), then the next song starts or the state is sent.
+   */
+  dropWhere(match: (item: QueueItem) => boolean, onDropped?: (dropped: QueueItem[]) => void): QueueItem[] {
+    const lostStage = !!this.nowPlaying && match(this.nowPlaying);
+    const dropped = [...(lostStage && this.nowPlaying ? [this.nowPlaying] : []), ...this.queue.filter(match)];
+    if (dropped.length === 0) return [];
+    this.queue = this.queue.filter((x) => !match(x));
+    onDropped?.(dropped);
+    if (lostStage) {
+      this.nowPlaying = null;
+      this.start(this.queue.shift() ?? null);
+    } else this.broadcast();
+    return dropped;
   }
 
   /** Replay a song from history as `singerId`, at the very back of the queue. */
@@ -472,6 +511,14 @@ export class Room {
    */
   private seekGuard: { itemId: string; target: number; at: number } | null = null;
   private static readonly SEEK_GUARD_MS = 3000;
+  /** A reported position must move on this far (seconds) before the song counts as really played. */
+  private static readonly PLAYED_AFTER_S = 2;
+  /** A screen report within this many seconds of a seek target (or of where playing on from it would be) is the seek taking effect. */
+  private static readonly SEEK_TOLERANCE_S = 4;
+  /** Neither the clock nor a seek goes closer than this to the end of a song (seconds). */
+  private static readonly END_MARGIN_S = 0.5;
+  /** The timer that tells everyone the host is claimable fires this long after the host became claimable. */
+  private static readonly CLAIMABLE_GRACE_MS = 50;
 
   /** `measured`: the position was reported by an output, not guessed by us (a seek's optimistic update). */
   reportProgress(p: Progress, measured = true) {
@@ -483,7 +530,7 @@ export class Room {
       // A position alone proves nothing: a screen resuming a song reports the resume point
       // even if the video never starts. Playback is real once the position has moved on.
       const first = this.firstReport?.itemId === p.itemId ? this.firstReport : (this.firstReport = { itemId: p.itemId, time });
-      if (time - first.time >= 2) {
+      if (time - first.time >= Room.PLAYED_AFTER_S) {
         this.embedBlocks.markPlayed(this.nowPlaying.videoId); // it really played on some screen
       }
     }
@@ -502,7 +549,7 @@ export class Room {
       return false;
     }
     // near the target, or near where playing on from it would be by now (a paused video stays put)
-    if (Math.min(Math.abs(time - g.target), Math.abs(time - (g.target + elapsed))) <= 4) {
+    if (Math.min(Math.abs(time - g.target), Math.abs(time - (g.target + elapsed))) <= Room.SEEK_TOLERANCE_S) {
       this.seekGuard = null;
       return false;
     }
@@ -515,7 +562,7 @@ export class Room {
     if (!p || p.itemId !== this.nowPlaying?.id) return 0;
     if (this.progressAt === null) return p.time;
     const t = p.time + (Date.now() - this.progressAt) / 1000;
-    return p.duration ? Math.min(t, p.duration - 0.5) : t;
+    return p.duration ? Math.min(t, p.duration - Room.END_MARGIN_S) : t;
   }
 
   /** Stop the clock at the current estimate (pause, or the screen went away). */
@@ -533,7 +580,7 @@ export class Room {
   seek(seconds: number) {
     if (!this.nowPlaying || !isFinite(seconds)) return;
     const duration = this.progress?.itemId === this.nowPlaying.id ? this.progress.duration : 0;
-    const t = Math.max(0, duration ? Math.min(seconds, duration - 0.5) : seconds);
+    const t = Math.max(0, duration ? Math.min(seconds, duration - Room.END_MARGIN_S) : seconds);
     void this.output.seek(t);
     this.seekGuard = this.mode === "screen" ? { itemId: this.nowPlaying.id, target: t, at: Date.now() } : null;
     // optimistic update so every phone's bar jumps immediately (a guess, not proof the song plays)
@@ -591,6 +638,8 @@ export class Room {
 
   async dispose() {
     if (this.hostAwayTimer) clearTimeout(this.hostAwayTimer);
+    if (this.broadcastGate) clearTimeout(this.broadcastGate);
+    this.broadcastGate = null;
     this.log.closeRoom(this.id);
     await this.screenOutput.dispose();
     await this.cast.dispose();

@@ -36,7 +36,7 @@ export function screenHandlers({ socket, roomForCode, closeOtherRooms, room, lea
     // raw IP or localhost: YouTube blocks many videos for pages opened at these
     const rawAddress = /^\d{1,3}(\.\d{1,3}){3}$/.test(h) || h.startsWith("[") || h === "localhost" || h.endsWith(".localhost");
     socket.data = { code: r.code, isScreen: true, ipAddress: rawAddress, host: h || "?" };
-    console.log(`[${r.code}] screen joined: ${h || "?"} (${browserLabel(String(socket.handshake.headers["user-agent"] ?? ""))})`);
+    r.say(`screen joined: ${h || "?"} (${browserLabel(String(socket.handshake.headers["user-agent"] ?? ""))})`);
     socket.join([r.channel, `screen:${r.code}`]);
     r.screens.add(socket.id);
     // the device showing this screen gets the host's permissions (until another screen takes over)
