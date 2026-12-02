@@ -150,4 +150,17 @@ describe("Blocklist", () => {
     assert.equal(deviceKey("::ffff:192.168.1.5"), "192.168.1.5");
     assert.equal(deviceKey(undefined), "?");
   });
+
+  it("gives the cast scope a timeout only: any number of misses never bans for good", () => {
+    const { list } = make("cast");
+    for (let i = 0; i < 40; i++) {
+      list.fail("cast", "10.0.0.30");
+      now += 5 * 60e3 + 1; // wait out each timeout
+    }
+    assert.equal(list.isPermanent("10.0.0.30"), false);
+    assert.equal(list.status("cast", "10.0.0.30").blocked, false);
+    assert.equal(list.status("code", "10.0.0.30").blocked, false, "and it never touches the other scopes");
+    for (let i = 0; i < 4; i++) list.fail("cast", "10.0.0.30");
+    assert.equal(list.fail("cast", "10.0.0.30").blocked, true, "it still times the device out");
+  });
 });

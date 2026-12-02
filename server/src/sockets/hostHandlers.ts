@@ -1,7 +1,8 @@
+import { blockMessage } from "../blocklist.ts";
 import type { SocketContext } from "./context.ts";
 
 /** Host hand-over and claim, room settings, and the YouTube cast pairing. */
-export function hostHandlers({ socket, room, singerId, hostRoom }: SocketContext) {
+export function hostHandlers({ socket, room, singerId, hostRoom, blocklist, address }: SocketContext) {
   socket.on("host:transfer", ({ singerId: to }, ack) => {
     const r = hostRoom();
     if (!r) return ack({ ok: false, error: "Only the host can do that." });
@@ -26,8 +27,19 @@ export function hostHandlers({ socket, room, singerId, hostRoom }: SocketContext
   socket.on("cast:pair", async ({ code }, ack) => {
     const r = hostRoom();
     if (!r) return ack({ ok: false, error: "Only the host can do that." });
+    // Every code YouTube refuses counts as a wrong guess: 5 in a row is a 5-minute timeout for this device
+    // (never a block for good, see Blocklist `timeoutOnly`). A code that is not even 12 digits never
+    // reaches YouTube, so it costs nothing and is not counted.
+    const locked = blocklist.status("cast", address());
+    if (locked.blocked) return ack({ ok: false, error: blockMessage(locked) });
     const result = await r.pairCast(String(code ?? ""));
-    ack("error" in result ? { ok: false, error: result.error } : { ok: true, name: result.name });
+    if ("error" in result) {
+      if (!result.rejected) return ack({ ok: false, error: result.error });
+      const after = blocklist.fail("cast", address());
+      return ack({ ok: false, error: after.blocked ? blockMessage(after) : result.error });
+    }
+    blocklist.succeed("cast", address());
+    ack({ ok: true, name: result.name });
   });
   // The host (or the room's screen) reads the code to type on another screen.
   socket.on("screen:code", (ack) => {

@@ -48,6 +48,9 @@ const form = (o: Record<string, string>) => new URLSearchParams(o).toString();
 const FORM = { "Content-Type": "application/x-www-form-urlencoded" };
 
 /** Exchange the 12-digit "Link with TV code" for the TV's lounge credentials. */
+/** YouTube itself said the TV code is wrong or expired (as opposed to a code that was never sent, or a failed call). */
+export class PairCodeRejected extends Error {}
+
 export async function pairCast(rawCode: string): Promise<CastTarget> {
   const code = String(rawCode ?? "").replace(/\D/g, "");
   if (code.length !== 12) throw new Error("The TV code is 12 digits (Settings → Link with TV code).");
@@ -57,7 +60,7 @@ export async function pairCast(rawCode: string): Promise<CastTarget> {
     body: form({ pairing_code: code }),
     signal: AbortSignal.timeout(10_000),
   });
-  if (res.status === 404 || res.status === 400) throw new Error("YouTube didn't accept that code. Check it on the TV (codes expire).");
+  if (res.status === 404 || res.status === 400) throw new PairCodeRejected("YouTube didn't accept that code. Check it on the TV (codes expire).");
   if (!res.ok) throw new Error(`YouTube pairing failed (${res.status}).`);
   const s = asRecord(asRecord(await res.json().catch(() => null)).screen);
   if (typeof s.screenId !== "string" || typeof s.loungeToken !== "string" || !s.screenId || !s.loungeToken) throw new Error("YouTube returned no TV for that code.");

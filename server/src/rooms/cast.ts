@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { Progress, QueueItem } from "@karaoke/shared";
-import { LoungeOutput, pairCast } from "../playback/lounge.ts";
+import { LoungeOutput, PairCodeRejected, pairCast } from "../playback/lounge.ts";
 import { isEmbeddable, videoInfo } from "../search.ts";
 import type { Room } from "./room.ts";
 
@@ -23,9 +23,10 @@ export class RoomCast {
 
   /**
    * Pair the YouTube cast and move playback there, from the current position.
-   * Returns an error message, or null on success.
+   * Returns the TV's name, or an error message. `rejected` is set when YouTube said the code is
+   * wrong, which is the only kind of failure that counts as a wrong guess against the caller.
    */
-  async pairCast(rawCode: string): Promise<{ error: string } | { name: string }> {
+  async pairCast(rawCode: string): Promise<{ error: string; rejected?: true } | { name: string }> {
     if (this.room.lounge) return { error: "Stop casting first, then pair the new code." };
     if (this.pairing) return { error: "Already pairing, one moment." };
     this.pairing = true;
@@ -43,7 +44,7 @@ export class RoomCast {
       if (lounge && this.room.lounge !== lounge) await lounge.dispose();
       if (claimed && castOwners.get(claimed) === this.room && this.room.lounge !== lounge) castOwners.delete(claimed);
       this.room.say(`YouTube cast pairing failed: ${(err as Error).message}`);
-      return { error: (err as Error).message };
+      return { error: (err as Error).message, ...(err instanceof PairCodeRejected ? { rejected: true as const } : {}) };
     } finally {
       this.pairing = false;
     }

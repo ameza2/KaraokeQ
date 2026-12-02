@@ -28,6 +28,12 @@ export interface BlockOptions {
   now?: () => number;
   /** Share a registry (the server does, so it can record activity on it too). */
   devices?: DeviceRegistry;
+  /**
+   * Scopes that only ever earn a timeout, never a block for good (default: `cast`). A TV link code
+   * expires quickly, so an honest host mistypes or reuses old ones now and then; what is being
+   * protected is the number of calls the server makes to YouTube, which a timeout covers.
+   */
+  timeoutOnly?: string[];
 }
 
 export type BlockStatus = { blocked: false } | { blocked: true; permanent: true } | { blocked: true; permanent: false; retryAfterMs: number };
@@ -56,8 +62,10 @@ export class Blocklist {
   private readonly tempMs: number;
   private readonly decayMs: number;
   private readonly now: () => number;
+  private readonly timeoutOnly: Set<string>;
 
   constructor(dataDir: string, opts: BlockOptions = {}) {
+    this.timeoutOnly = new Set(opts.timeoutOnly ?? ["cast"]);
     this.tempAfter = opts.tempAfter ?? 5;
     this.permanentAfter = opts.permanentAfter ?? 10;
     this.tempMs = opts.tempMs ?? 5 * 60e3;
@@ -91,7 +99,7 @@ export class Blocklist {
     const fails = (run && t - run.last <= this.decayMs ? run.fails : 0) + 1;
     this.devices.recordFailure(key, scope);
 
-    if (fails >= this.permanentAfter) {
+    if (fails >= this.permanentAfter && !this.timeoutOnly.has(scope)) {
       this.devices.setLockout(key, scope, undefined);
       this.ban(key, scope);
     } else if (fails >= this.tempAfter) {
