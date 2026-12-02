@@ -291,6 +291,9 @@ export function RoomView({ code, name, onRename, screenMode = false }: { code: s
           }}
           playHere={playHere}
           onTogglePlayHere={() => {
+            // Stopping the screen this device is: the server pauses the song and holds it for the next output
+            // (a device the cast already replaced has nothing to stop).
+            if (playHere && !screenReplaced) s.emit("screen:stop");
             togglePlayHere(!playHere);
             setSheet(null);
           }}

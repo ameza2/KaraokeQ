@@ -67,3 +67,28 @@ describe("a song held after the screen is stopped", () => {
     for (const c of [host, tv, next]) c.close();
   });
 });
+
+describe("a screen stopping itself", () => {
+  it("pauses the song and holds it, which the next screen then plays", async () => {
+    const { code, hostToken } = await createRoom(server.url);
+    const host = new Client(server.url, "host-5");
+    await host.join(code, hostToken);
+    await host.add({ videoId: "abcdefghijk", title: "On stage", channel: "c", duration: "3:00" });
+    // a screen device is two sockets with one id: the screen role and its room page
+    const page = new Client(server.url, "screen-dev");
+    await page.join(code, undefined, true);
+    const screen = new Client(server.url, "screen-dev");
+    await screen.joinScreen(code);
+    await host.waitState((s) => s.screens === 1);
+
+    page.emit("screen:stop"); // what "Stop this screen" sends from the page
+    await until(() => !screen.socket.connected, "the screen to be hung up");
+    await host.waitState((s) => s.screens === 0 && s.paused);
+    assert.equal(host.state?.nowPlaying?.title, "On stage");
+
+    const next = new Client(server.url, "screen-dev-2");
+    await next.joinScreen(code);
+    await host.waitState((s) => s.screens === 1 && !s.paused);
+    for (const c of [host, page, screen, next]) c.close();
+  });
+});
