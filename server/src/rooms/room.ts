@@ -97,6 +97,23 @@ export class Room {
     return sameSecret(creds.hostToken, this.hostToken) || sameSecret(normalizeCode(creds.screenCode), this.screenCode);
   }
 
+  /** Is this the room's host token? Compared in constant time, like the screen code. */
+  isHostToken(token: string | undefined) {
+    return sameSecret(token, this.hostToken);
+  }
+
+  /**
+   * Who becomes host when someone joins: the holder of the host token, or the first person into a
+   * room that has no host yet. A screen device never takes the host spot (it gets host powers instead).
+   */
+  admit(id: string, opts: { hostToken?: string; screen: boolean }): { isHost: boolean; claimed: boolean } {
+    if (opts.screen) return { isHost: this.isHost(id), claimed: false };
+    const proven = this.isHostToken(opts.hostToken);
+    const claimed = !proven && !this.hostId;
+    if (proven || claimed) this.hostId = id;
+    return { isHost: this.isHost(id), claimed };
+  }
+
   isHost(singerId: string | undefined) {
     return !!singerId && singerId === this.hostId;
   }
@@ -290,10 +307,10 @@ export class Room {
     this.io.to(this.singerChannel(singerId)).emit("notice", notice);
   }
 
-  upsertSinger(id: string, name: string, socketId: string, screen = false) {
-    const s = this.singers.get(id) ?? { id, name, sockets: new Set<string>(), screen };
+  upsertSinger(id: string, name: string, socketId: string, screen?: boolean) {
+    const s = this.singers.get(id) ?? { id, name, sockets: new Set<string>(), screen: screen ?? false };
     s.name = name;
-    s.screen = screen;
+    if (screen !== undefined) s.screen = screen; // a rename must not change what kind of device this is
     s.sockets.add(socketId);
     this.singers.set(id, s);
     this.watchHost();

@@ -1,3 +1,4 @@
+import { LIMITS } from "@karaoke/shared";
 import { blockMessage } from "../blocklist.ts";
 import { browserLabel } from "./browser.ts";
 import type { SocketContext } from "./context.ts";
@@ -40,7 +41,7 @@ export function screenHandlers({ socket, roomForCode, closeOtherRooms, room, lea
     socket.join([r.channel, `screen:${r.code}`]);
     r.screens.add(socket.id);
     // the device showing this screen gets the host's permissions (until another screen takes over)
-    r.screenSinger = deviceId ? String(deviceId).slice(0, 64) : null;
+    r.screenSinger = deviceId ? String(deviceId).slice(0, LIMITS.singerId) : null;
     r.everHadScreen = true;
     blocklist.devices.join(socket.id, { name: "", singerId: r.screenSinger ?? "screen", code: r.code, role: "screen" });
     ack({ ok: true, state: r.state(), screenCode: r.screenCode });

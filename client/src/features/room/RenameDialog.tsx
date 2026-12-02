@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
+import { LIMITS, cleanName } from "@karaoke/shared";
 
 export function RenameDialog({ current, onSave, onClose }: { current: string; onSave: (n: string) => void; onClose: () => void }) {
   const [value, setValue] = useState(current);
-  const clean = value.trim().slice(0, 24);
+  const clean = cleanName(value);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);
@@ -26,7 +27,7 @@ export function RenameDialog({ current, onSave, onClose }: { current: string; on
         <input
           className="input"
           autoFocus
-          maxLength={24}
+          maxLength={LIMITS.name}
           value={value}
           onChange={(e) => setValue(e.target.value)}
           onFocus={(e) => e.target.select()}

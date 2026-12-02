@@ -1,3 +1,4 @@
+import { LIMITS } from "@karaoke/shared";
 import { knownNotEmbeddable } from "../search.ts";
 import type { SocketContext } from "./context.ts";
 
@@ -10,9 +11,9 @@ export function queueHandlers({ socket, room, singerId, controlRoom }: SocketCon
     if (!video?.videoId || !/^[\w-]{11}$/.test(video.videoId)) return ack({ ok: false, error: "Invalid video." });
     const safe = {
       videoId: video.videoId,
-      title: String(video.title ?? "").slice(0, 200),
-      channel: String(video.channel ?? "").slice(0, 100),
-      duration: String(video.duration ?? "").slice(0, 12),
+      title: String(video.title ?? "").slice(0, LIMITS.title),
+      channel: String(video.channel ?? "").slice(0, LIMITS.channel),
+      duration: String(video.duration ?? "").slice(0, LIMITS.duration),
     };
     if (r.mode === "screen" && knownNotEmbeddable(video.videoId))
       return ack({ ok: false, error: "The uploader blocks this video outside YouTube. Pick another version." });

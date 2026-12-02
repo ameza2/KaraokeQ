@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
+import { LIMITS, cleanName } from "@karaoke/shared";
 import { getName, setLastScreenRoom, setName as saveName } from "../../lib/storage.ts";
 import { RoomView } from "./RoomView.tsx";
 
@@ -38,11 +39,11 @@ function NameForm({ code, onDone, initial = "" }: { code: string; onDone: (n: st
         className="stack"
         onSubmit={(e) => {
           e.preventDefault();
-          if (value.trim()) onDone(value.trim().slice(0, 24));
+          if (cleanName(value)) onDone(cleanName(value));
         }}
       >
         <label className="muted">What should we call you?</label>
-        <input className="input" autoFocus maxLength={24} placeholder="Your name" value={value} onChange={(e) => setValue(e.target.value)} />
+        <input className="input" autoFocus maxLength={LIMITS.name} placeholder="Your name" value={value} onChange={(e) => setValue(e.target.value)} />
         <button className="btn primary big" disabled={!value.trim()}>
           Join the party
         </button>

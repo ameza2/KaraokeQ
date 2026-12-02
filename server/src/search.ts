@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { Innertube, Log, YTNodes } from "youtubei.js";
-import type { SearchPage, VideoResult } from "@karaoke/shared";
+import { LIMITS, type SearchPage, type VideoResult } from "@karaoke/shared";
 import { BoundedCache, semaphore } from "./boundedCache.ts";
 
 // The parser logs a warning for every node type YouTube has changed ("Type mismatch, got
@@ -231,7 +231,7 @@ const playable = (v: VideoResult) => v.embeddable !== false && embedCache.get(v.
  * much of the shared YouTube budget these searches may use, so one guest can't take it all.
  */
 export async function searchVideos(rawQuery: string, rawPage: number, rawPageSize: number, playableOnly: boolean, who?: string): Promise<SearchPage> {
-  const q = rawQuery.trim().replace(/\s+/g, " ").slice(0, 120);
+  const q = rawQuery.trim().replace(/\s+/g, " ").slice(0, LIMITS.query);
   const pageSize = Math.max(1, Math.min(MAX_PAGE_SIZE, Math.floor(rawPageSize) || 25));
   const wanted = Math.max(0, Math.floor(rawPage) || 0);
   if (!q) return { results: [], page: 0, pageSize, total: 0, complete: true, hasMore: false, hidden: 0, version: "" };
@@ -332,7 +332,7 @@ const MAX_SUGGESTIONS = 500;
 const suggestCache = new BoundedCache<Promise<string[]>>(MAX_SUGGESTIONS, SUGGEST_TTL, { now: () => clock() });
 
 export async function suggest(q: string): Promise<string[]> {
-  const query = q.trim().slice(0, 80);
+  const query = q.trim().slice(0, LIMITS.suggest);
   if (!query) return [];
   const key = query.toLowerCase();
   const known = suggestCache.get(key);

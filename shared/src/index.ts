@@ -75,6 +75,12 @@ export interface ServerInfo {
 
 export const PAGE_SIZES = [10, 25, 50, 100] as const;
 
+/** Text limits both sides use: the server cuts to these, the client's inputs stop at them. */
+export const LIMITS = { name: 24, singerId: 64, title: 200, channel: 100, duration: 12, query: 120, suggest: 80 } as const;
+
+/** A person's name as the server keeps it: text, trimmed, cut to `LIMITS.name`. */
+export const cleanName = (v: unknown): string => String(v ?? "").trim().slice(0, LIMITS.name);
+
 export const MODE_LABELS: Record<OutputMode, { name: string; hint: string }> = {
   screen: { name: "Web Player", hint: "Only showing videos that can play in the browser." },
   lounge: { name: "YouTube", hint: "Casting to the TV's YouTube app, so every video works." },
