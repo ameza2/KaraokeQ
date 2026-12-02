@@ -242,7 +242,7 @@ export function adminRouter({ io, rooms, playLog, auth, settings, logger, metric
 
   router.delete("/rooms/:code/cast", withRoom(async (room, _req, res) => {
     if (!room.lounge) return void res.status(400).json({ error: "No YouTube cast is paired." });
-    await room.useScreen("The admin stopped the YouTube cast.");
+    await room.stopCast("The admin stopped the YouTube cast.");
     res.json({ room: report(room) });
   }));
 

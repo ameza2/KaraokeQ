@@ -645,6 +645,11 @@ export class Room {
     return this.cast.useScreen(message, opts);
   }
 
+  /** End the cast and keep the queue on hold (see `RoomCast.stopCast`). */
+  stopCast(message?: string, opts: { leaveTv?: boolean } = {}) {
+    return this.cast.stopCast(message, opts);
+  }
+
   /** Nothing on stage (the queue is untouched). */
   clearStage() {
     this.nowPlaying = null;

@@ -58,3 +58,17 @@ describe("a lost YouTube cast", () => {
     await room.dispose();
   });
 });
+
+describe("stopping a YouTube cast", () => {
+  it("ends it completely: the TV is told to stop, and the song and queue stay on hold", async () => {
+    const { room, tv } = castingRoom();
+    room.add({ videoId: "two", title: "Two", channel: "c", duration: "3:00" }, "ann");
+    await room.stopCast();
+    assert.equal(room.mode, "screen");
+    assert.equal(room.lounge, null);
+    assert.ok(tv.calls.includes("stop") && tv.calls.includes("dispose"));
+    assert.equal(room.nowPlaying?.videoId, "one", "the song stays on stage");
+    assert.deepEqual(room.queue.map((x) => x.videoId), ["two"], "nothing was removed or moved");
+    await room.dispose();
+  });
+});

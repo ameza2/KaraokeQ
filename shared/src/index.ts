@@ -194,8 +194,13 @@ export interface ClientToServer {
   "settings:update": (p: Partial<RoomSettings>) => void;
   /** Host/screen: pair the TV's YouTube app with the 12-digit "Link with TV code" and play there. */
   "cast:pair": (p: { code: string }, ack: (r: Ack<{ name: string }>) => void) => void;
-  /** Host/screen: stop casting and go back to the browser screen. */
+  /** Host/screen: stop casting. The queue waits until a screen joins or a new cast is paired. */
   "cast:unpair": () => void;
+  /**
+   * The screen that the cast replaced has no host powers any more; its screen code (or the host's token)
+   * is enough to stop the cast it lost its place to.
+   */
+  "cast:stop": (p: { screenCode?: string; hostToken?: string }, ack: (r: Ack) => void) => void;
   "screen:progress": (p: Progress) => void;
   /**
    * Become the room's screen. A brand-new room (no host, no screen yet) lets the first screen in

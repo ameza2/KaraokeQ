@@ -148,7 +148,7 @@ export class RoomCast {
     // The TV is left alone (we cannot reach it), and the song stays on stage for whichever output comes next.
     lounge.on("lost", () => {
       if (this.room.lounge !== lounge) return;
-      void this.useScreen("Lost contact with the YouTube cast. Pair it again, or open a screen to keep playing.", { leaveTv: true });
+      void this.stopCast("Lost contact with the YouTube cast. Pair it again, or open a screen to keep playing.", { leaveTv: true });
     });
   }
 
@@ -226,12 +226,15 @@ export class RoomCast {
     });
   }
 
-  /** Stop casting and carry on from the same spot on the browser screen. */
-  async useScreen(message?: string, opts: { leaveTv?: boolean } = {}) {
-    if (!this.room.lounge) return;
+  /**
+   * End the cast: the TV is told to stop (unless `leaveTv`, or it is playing its own video), the link is closed
+   * and the room goes back to the screen output. Returns where the song on stage had got to.
+   */
+  private async endCast(message: string | undefined, opts: { leaveTv?: boolean }): Promise<number | null> {
+    const lounge = this.room.lounge;
+    if (!lounge) return null;
     this.room.freezeProgress();
     const startAt = this.room.currentTime();
-    const lounge = this.room.lounge;
     // a video the TV started itself can't be moved to the browser screen; leave it on the TV
     if (this.room.nowPlaying?.external) {
       this.room.nowPlaying = null;
@@ -241,6 +244,23 @@ export class RoomCast {
     await this.dropLounge();
     this.room.mode = "screen";
     this.room.say(message ? `YouTube cast unpaired: ${message}` : "YouTube cast unpaired");
+    return startAt;
+  }
+
+  /**
+   * Stop casting and wait: the song on stage and the queue stay as they are, on hold, until a screen
+   * joins (it carries on from this spot) or a new cast is paired. Nothing is moved or removed meanwhile.
+   */
+  async stopCast(message?: string, opts: { leaveTv?: boolean } = {}) {
+    if ((await this.endCast(message, opts)) === null) return;
+    if (message && this.room.hostId) this.room.notify(this.room.hostId, { level: "info", message });
+    this.room.broadcast();
+  }
+
+  /** A screen is taking over: end the cast and carry on from the same spot on the browser screen. */
+  async useScreen(message?: string, opts: { leaveTv?: boolean } = {}) {
+    const startAt = await this.endCast(message, opts);
+    if (startAt === null) return;
     const onStage = this.room.nowPlaying;
     if (!opts.leaveTv) await this.dropUnembeddable();
     // (if the song on stage was dropped, the next one has already started from the top)

@@ -48,5 +48,23 @@ export function hostHandlers({ socket, room, singerId, hostRoom, blocklist, addr
     ack({ ok: true, screenCode: r.screenCode });
   });
 
-  socket.on("cast:unpair", () => void hostRoom()?.useScreen());
+  socket.on("cast:unpair", () => void hostRoom()?.stopCast());
+
+  // The screen the cast replaced is no longer the active screen, so it proves itself with the screen
+  // code (or host token) the way `screen:join` does; a wrong code counts against the device.
+  socket.on("cast:stop", async ({ screenCode, hostToken }, ack) => {
+    const r = room();
+    if (!r) return ack({ ok: false, error: "Join the room first." });
+    if (!r.lounge) return ack({ ok: false, error: "No YouTube cast is paired." });
+    if (!hostRoom()) {
+      const locked = blocklist.status("screen", address());
+      if (locked.blocked) return ack({ ok: false, error: blockMessage(locked) });
+      if (!r.screenAllowed({ screenCode, hostToken })) {
+        const after = blocklist.fail("screen", address());
+        return ack({ ok: false, error: after.blocked ? blockMessage(after) : "Only the host or the screen can stop the cast." });
+      }
+    }
+    await r.stopCast();
+    ack({ ok: true });
+  });
 }

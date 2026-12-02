@@ -25,6 +25,7 @@ const PER_MINUTE: Record<string, number> = {
   "host:claim": 20,
   "cast:pair": 6, // each valid-looking code is a call to YouTube from this server's address
   "cast:unpair": 10,
+  "cast:stop": 10,
   "history:get": 60,
   "history:replay": 30,
   "queue:add": 60,

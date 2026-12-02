@@ -25,7 +25,7 @@ const alive = async () => (await fetch(`${server.url}/api/info`)).status === 200
 const EVENTS = [
   "room:join", "singer:rename", "queue:add", "queue:remove", "queue:move", "history:get", "history:replay",
   "playback:skip", "playback:rewind", "playback:seek", "playback:pause", "playback:resume",
-  "host:transfer", "host:claim", "settings:update", "cast:pair", "cast:unpair",
+  "host:transfer", "host:claim", "settings:update", "cast:pair", "cast:unpair", "cast:stop",
   "screen:join", "screen:progress", "screen:event",
 ];
 const GARBAGE: unknown[] = [null, "text", 42, [], [1, 2], { video: null, itemId: {}, seconds: "x", name: [], code: {}, e: 1 }];
