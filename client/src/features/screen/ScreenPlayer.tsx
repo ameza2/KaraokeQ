@@ -59,6 +59,10 @@ export interface PlayerHandle {
 }
 const RESTART_AFTER = 5; // ⏮ restarts the song after this many seconds (matches the server)
 const HIDE_AFTER = 3000; // fullscreen controls fade after this long without input
+const POLL_MS = 250; // how often the player is read for the seek bar
+const REPORT_EVERY = 4; // every 4th read goes to the room: about once a second
+const FIRST_NUDGE_MS = 1500; // a song that has not started by now gets a play() ...
+const SECOND_CHECK_MS = 2500; // ... and then this long to start, before asking for a tap
 
 /** Browsers only allow sound after the user has interacted with the page. */
 const hasUserActivation = () => (navigator as Navigator & { userActivation?: { hasBeenActive: boolean } }).userActivation?.hasBeenActive ?? false;
@@ -190,7 +194,7 @@ export default function ScreenPlayer({
           verifyStarted(itemId, 1);
         } else setBlocked(true); // the browser really wants a tap
       },
-      attempt === 0 ? 1500 : 2500,
+      attempt === 0 ? FIRST_NUDGE_MS : SECOND_CHECK_MS,
     );
   }
 
@@ -206,6 +210,19 @@ export default function ScreenPlayer({
     p.playVideo();
     if (currentRef.current) verifyStarted(currentRef.current.id);
   }
+
+  /** Stop the video; there is nothing to stop when the player has not been created yet. */
+  function stopPlayerQuietly() {
+    try {
+      player.current?.stopVideo();
+    } catch {
+      /* player not created yet */
+    }
+  }
+
+  // The socket and player callbacks below are set up once; this keeps them calling the latest `apply`.
+  const applyRef = useRef(apply);
+  applyRef.current = apply;
 
   // Socket: join as the room's screen. A newer screen elsewhere replaces us.
   useEffect(() => {
@@ -226,7 +243,7 @@ export default function ScreenPlayer({
       });
     });
     s.on("room:state", setState);
-    s.on("screen:command", apply);
+    s.on("screen:command", (cmd) => applyRef.current(cmd));
     s.on("screen:blocked", (b) => {
       shouldPlay.current = false; // don't also ask for a "tap to play"
       setBlocked(false);
@@ -239,21 +256,13 @@ export default function ScreenPlayer({
       setReplaced(true);
       currentRef.current = null;
       setCurrent(null);
-      try {
-        player.current?.stopVideo();
-      } catch {
-        /* player not created yet */
-      }
+      stopPlayerQuietly();
     });
     // this device joined another room (or the admin closed this one): stay disconnected
     s.on("room:closed", ({ message }) => {
       replacedHere = true;
       setError(message);
-      try {
-        player.current?.stopVideo();
-      } catch {
-        /* player not created yet */
-      }
+      stopPlayerQuietly();
     });
     return () => {
       s.disconnect();
@@ -275,7 +284,7 @@ export default function ScreenPlayer({
             ready.current = true;
             const cmd = pending.current;
             pending.current = null;
-            if (cmd) apply(cmd);
+            if (cmd) applyRef.current(cmd);
           },
           onStateChange: (e: { data: number }) => {
             const item = currentRef.current;
@@ -326,8 +335,8 @@ export default function ScreenPlayer({
       setDuration(d);
       // Only real playback (1 playing, 2 paused): a cued/loading video would report 0:00.
       const st = p.getPlayerState?.();
-      if (++tick % 4 === 0 && (st === 1 || st === 2)) socket.current?.emit("screen:progress", { itemId: current.id, time: t, duration: d });
-    }, 250);
+      if (++tick % REPORT_EVERY === 0 && (st === 1 || st === 2)) socket.current?.emit("screen:progress", { itemId: current.id, time: t, duration: d });
+    }, POLL_MS);
     return () => clearInterval(id);
   }, [current?.id]);
 

@@ -1,6 +1,7 @@
 import { memo, useEffect, useRef, useState, type FormEvent } from "react";
-import { MODE_LABELS, PAGE_SIZES, type ApiError, type OutputMode, type SearchPage, type SuggestResponse, type VideoResult } from "@karaoke/shared";
+import { MODE_LABELS, PAGE_SIZES, type ApiError, type OutputMode, type SearchPage, type VideoResult } from "@karaoke/shared";
 import { load, save } from "../../lib/storage.ts";
+import { useSuggestions } from "./useSuggestions.ts";
 
 const JUMP = 3; // « and » skip this many pages (the server fetches that far ahead, no further)
 
@@ -38,33 +39,11 @@ function Search({
   const listTop = useRef<HTMLDivElement>(null);
 
   // ----- autocomplete: only while typing; closed by submit, Escape or blur -----
-  const [suggestions, setSuggestions] = useState<string[]>([]);
   const [suggestOpen, setSuggestOpen] = useState(false);
-  const suggestOpenRef = useRef(false);
-  suggestOpenRef.current = suggestOpen;
+  const [suggestions, setSuggestions] = useSuggestions(q, suggestOpen);
   // keyboard highlight: -1 = the text you typed; 0..n-1 = a suggestion (previewed in the box)
   const [active, setActive] = useState(-1);
   useEffect(() => setActive(-1), [suggestions]);
-
-  useEffect(() => {
-    if (!suggestOpen || q.trim().length < 2) {
-      setSuggestions([]);
-      return;
-    }
-    const ctrl = new AbortController();
-    const t = setTimeout(() => {
-      fetch(`/api/suggest?q=${encodeURIComponent(q)}`, { signal: ctrl.signal })
-        .then((r): Promise<SuggestResponse> => r.json())
-        .then((d) => {
-          if (suggestOpenRef.current) setSuggestions((d.suggestions ?? []).slice(0, 6));
-        })
-        .catch(() => {});
-    }, 300); // phones type fast and many ask for the same starts: wait a little longer
-    return () => {
-      clearTimeout(t);
-      ctrl.abort(); // a late response can't reopen the list after submit
-    };
-  }, [q, suggestOpen]);
 
   function closeSuggestions() {
     setSuggestOpen(false);
@@ -274,8 +253,11 @@ function Search({
                 disabled={queued || adding === v.videoId}
                 onClick={async () => {
                   setAdding(v.videoId);
-                  await onAdd(v);
-                  setAdding(null);
+                  try {
+                    await onAdd(v);
+                  } finally {
+                    setAdding(null); // also when adding failed, or the button would stay disabled
+                  }
                 }}
               >
                 {queued ? "Queued" : "Add"}
